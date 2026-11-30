@@ -244,6 +244,23 @@ function vLogin(){
 const Gem = {
   cfg: LS.get('gem'),
   on(){ return !sample && !!this.cfg?.key; },
+  async models(key){
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:{'x-goog-api-key':key}});
+    if (!r.ok){ let m=''; try { m = (await r.json()).error?.message||''; } catch {} const e = new Error(m||('HTTP '+r.status)); e.status = r.status; throw e; }
+    const d = await r.json();
+    return (d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>String(m.name).replace(/^models\//,''));
+  },
+  pick(list){
+    const ok = list.filter(n=>/gemini/.test(n) && /flash/.test(n) && !/(image|tts|audio|live|embedding|thinking|exp|preview|lite)/.test(n));
+    const pool = ok.length ? ok : list.filter(n=>/gemini/.test(n) && /flash/.test(n) && !/(image|tts|audio|live|embedding)/.test(n));
+    const ver = n => (n.match(/(\d+(?:\.\d+)?)/)||[0,0])[1]*1;
+    return pool.sort((a,b)=> ver(b)-ver(a) || a.length-b.length)[0] || list.find(n=>/gemini/.test(n)) || null;
+  },
+  async check(key, model){
+    const list = await this.models(key);
+    if (!list.length) throw Object.assign(new Error('A chave funciona, mas nenhum modelo Gemini está liberado para ela.'), {status:0});
+    return list.includes(model) ? model : this.pick(list);
+  },
   b64(file){ return new Promise((ok,no)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); }); },
   parse(t){ try { return JSON.parse(t); } catch {} const m = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) try { return JSON.parse(m[1]); } catch {} const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a>=0 && b>a) return JSON.parse(t.slice(a,b+1)); throw new Error('json'); },
   async ask(prompt, files, json, signal){
@@ -252,7 +269,11 @@ const Gem = {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.cfg.model||'gemini-3.8-flash')}:generateContent`, {
       method:'POST', signal, headers:{'Content-Type':'application/json','x-goog-api-key':this.cfg.key},
       body: JSON.stringify({contents:[{role:'user', parts}], generationConfig: json? {responseMimeType:'application/json'} : {}})});
-    if (!r.ok){ let m=''; try { m = (await r.json()).error?.message||''; } catch {} const e = new Error(m); e.status = r.status; throw e; }
+    if (!r.ok){
+      let m=''; try { m = (await r.json()).error?.message||''; } catch {}
+      if (r.status===404 && !this._retried){ this._retried = true; try { const nm = await this.check(this.cfg.key, ''); if (nm && nm!==this.cfg.model){ this.cfg = {...this.cfg, model:nm}; LS.set('gem', this.cfg); saveGem(); return await this.ask(prompt, files, json, signal); } } finally { this._retried = false; } }
+      const e = new Error(m); e.status = r.status; throw e;
+    }
     const d = await r.json(); const t = (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
     if (!t) throw new Error('vazio');
     return json ? this.parse(t) : t;
@@ -269,9 +290,10 @@ function aiErr(e){
   if (c==='not_granted'||c==='sampling_disabled') return 'O uso da IA não foi permitido.';
   if (c==='rate_limited' || e?.status===429) return 'Muitas análises seguidas (ou limite da chave). Espere um pouco e tente de novo.';
   if (c==='image_rejected') return 'Não consegui ler esse arquivo. Tente outra foto, mais nítida.';
-  if (e?.status===400 || e?.status===403) return 'A chave ou o modelo da IA não funcionou: confira em Ajustes. ' + (e.message||'');
-  if (e?.status===404) return 'Modelo da IA não encontrado: confira o nome em Ajustes.';
-  return 'Não consegui falar com a IA agora. Tente de novo.';
+  if (e?.status===400 || e?.status===401 || e?.status===403) return 'A chave do Gemini foi recusada. Em Ajustes, cole a chave de novo e toque em Testar e salvar. Detalhe: ' + (e.message||e.status);
+  if (e?.status===404) return 'Modelo da IA não encontrado. Em Ajustes, toque em Testar e salvar para o app escolher um sozinho. Detalhe: ' + (e.message||'');
+  if (e instanceof TypeError) return 'Sem conexão com o Gemini (internet ou bloqueio do navegador). Detalhe: ' + e.message;
+  return 'Não consegui falar com a IA agora. Detalhe: ' + (e?.message || e?.code || 'erro desconhecido');
 }
 
 // ---------- estado ----------
@@ -359,7 +381,15 @@ function openSettings(startMsg){
       h('p',{class:'mute small'},'Para ler a foto (ou PDF) da ficha. Crie sua chave grátis em aistudio.google.com/apikey. Ela fica salva na sua conta e vale em todos os seus aparelhos.'),
       h('label',{for:'gk'},'Chave da API do Gemini'), h('input',{id:'gk',type:'password',autocomplete:'off',value:gm.key,oninput:e=>gm.key=e.target.value.trim()}),
       h('label',{for:'gmo'},'Modelo'), h('input',{id:'gmo',value:gm.model,oninput:e=>gm.model=e.target.value.trim()}),
-      h('div',{class:'row',style:'margin-top:12px'}, h('button',{class:'pri',onclick:()=>{ Gem.cfg = gm.key? {key:gm.key, model:gm.model||'gemini-3.8-flash'} : null; LS.set('gem', Gem.cfg); saveGem(); msg = gm.key? 'Leitura de fotos ligada.' : 'Leitura de fotos desligada.'; render(); draw(); }},'Salvar IA'),
+      h('div',{class:'row',style:'margin-top:12px'}, h('button',{class:'pri',disabled:busy,onclick:async()=>{
+          gm.key = gm.key.replace(/\s+/g,'');
+          if (!gm.key){ Gem.cfg=null; LS.set('gem',null); saveGem(); msg='Leitura de fotos desligada.'; render(); draw(); return; }
+          busy=true; msg='Testando a chave…'; draw();
+          try { const model = await Gem.check(gm.key, gm.model);
+            Gem.cfg = {key:gm.key, model}; gm.model = model; LS.set('gem', Gem.cfg); saveGem();
+            msg = `Chave funcionando! Modelo escolhido: ${model}. Já pode ler a ficha.`;
+          } catch (e){ msg = e?.status===400||e?.status===401||e?.status===403 ? 'O Google recusou essa chave: ' + (e.message||e.status) + '. Confira se copiou inteira ou crie outra.' : e instanceof TypeError ? 'Não consegui falar com o Google agora (internet?). Detalhe: ' + e.message : 'Erro ao testar: ' + (e?.message||e); }
+          busy=false; render(); draw(); }}, busy?'Testando…':'Testar e salvar'),
         Gem.cfg ? h('button',{class:'ghost',onclick:()=>{ Gem.cfg=null; LS.set('gem',null); saveGem(); gm.key=''; msg='Chave removida.'; render(); draw(); }},'Remover chave') : null)),
     sec('Backup',
       h('p',{class:'mute small'},'Guarde uma cópia de tudo (ficha e treinos) ou traga de outro aparelho. Importar junta com o que já existe, sem apagar nada.'),
