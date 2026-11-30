@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meu Treino</title>
+<script src="firebase-config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* VOICE: direto, de academia, sem enfeite
+   IDEA: a ficha de papel na prancheta, viva no bolso
+   PICTURE: o cronômetro e as séries do treino em andamento
+   COLOUR+TYPE: grafite, laranja de anilha, Oswald nos números, Inter no texto
+   LAYOUT: coluna única de celular, abas embaixo */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#101317);--card:light-dark(#ffffff,#191d23);--card2:light-dark(#ece9e3,#222831);--ink:light-dark(#15171a,#eef0f2);--mute:light-dark(#5d636b,#a3aab4);--line:light-dark(#dcd8d0,#2b313a);--acc:#ff7a1a;--acc-ink:#1a0d00;--ok:light-dark(#11804a,#3ddc84);--bad:light-dark(#c62828,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,h3,.num{font-family:Oswald,Impact,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:34px}h2{font-size:24px}h3{font-size:19px}
+main{max-width:640px;margin:0 auto;padding:18px 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+.mute{color:var(--mute)}.small{font-size:14px}
+button,.btn{font:600 16px Inter,sans-serif;min-height:46px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+button.ghost{background:transparent}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font:16px Inter,sans-serif;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{min-height:88px;resize:vertical}
+label{display:block;font-weight:600;margin:12px 0 6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:8px 14px;border-radius:999px;font-size:15px}
+.chip[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);z-index:5}
+nav.tabs[hidden]{display:none}
+nav.tabs button{border:0;border-radius:0;background:transparent;min-height:64px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mute)}
+nav.tabs button[aria-current=page]{color:var(--acc)}
+nav.tabs svg{width:24px;height:24px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center}
+.day{border-radius:12px;padding:8px 0;background:var(--card2);font-size:13px}
+.day b{display:block;font-family:Oswald,sans-serif;font-size:20px}
+.day.t{background:var(--acc);color:var(--acc-ink)}.day.r{outline:2px dashed var(--mute);outline-offset:-2px}.day.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.list>*+*{border-top:1px solid var(--line)}
+.ex-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0}
+.tag{font-weight:700;color:var(--acc);white-space:nowrap}
+.big{font-family:Oswald,sans-serif;font-size:clamp(44px,14vw,64px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.sess{position:fixed;inset:0;background:var(--bg);overflow-y:auto;z-index:10;padding-bottom:120px}
+.sess header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;z-index:2}
+.set{display:grid;grid-template-columns:30px minmax(0,1fr) minmax(0,1fr) 116px;gap:8px;align-items:center;padding:6px 0}
+.set input{text-align:center;padding:10px 4px}
+.set .go{min-height:46px;padding:6px;font-size:15px;font-variant-numeric:tabular-nums}
+.set.done .go{background:var(--ok);color:#fff;border-color:var(--ok)}
+.set.run .go{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.rest{position:fixed;left:0;right:0;bottom:0;background:var(--acc);color:var(--acc-ink);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;z-index:11}
+.rest .big{font-size:44px}
+.rest button{background:rgba(0,0,0,.14);border-color:transparent;color:var(--acc-ink)}
+.hint{background:var(--card2);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.thumbs div{position:relative;width:78px;height:96px;border-radius:10px;overflow:hidden;background:var(--card2);display:flex;align-items:center;justify-content:center;font-size:12px;text-align:center}
+.thumbs img{width:100%;height:100%;object-fit:cover}
+.thumbs button{position:absolute;top:2px;right:2px;min-height:28px;padding:0 8px;font-size:13px}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:150px;margin:0;border:2px dashed var(--acc);border-radius:14px;background:var(--card2);cursor:pointer;text-align:center;padding:16px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.modal>div{background:var(--card);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;max-width:640px;max-height:88vh;overflow-y:auto}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.stats div{background:var(--card2);border-radius:12px;padding:10px 4px}
+.stats .num{font-size:28px;display:block}
+.fig{position:relative;height:200px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.banner{background:var(--card2);border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0}
+ul.clean{padding-left:20px;margin:6px 0}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+@media (prefers-reduced-motion:no-preference){.set.run .go{animation:p 1.2s ease-in-out infinite}@keyframes p{50%{filter:brightness(1.15)}}}
+</style>
+</head>
+<body>
+<main id="view"></main>
+<div id="sess"></div>
+<div id="restbar"></div>
+<div id="modal"></div>
+<nav class="tabs" aria-label="Seções">
+<button data-tab="hoje" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>Hoje</button>
+<button data-tab="plano"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12"/></svg>Treino</button>
+<button data-tab="hist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Evolução</button>
+<button data-tab="ficha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z"/></svg>Ficha</button>
+</nav>
+<script>
+{
+const TEMPLATE = {"nome": "Hipertrofia 5 dias (modelo)", "objetivo": "Ganhar massa", "dias": [{"nome": "Segunda — Push", "foco": "Peito • Ombro • Tríceps", "exercicios": [{"nome": "Rotação Externa (aquecimento)", "series": 2, "reps": "15 leve", "descanso": 60, "dica": "Cotovelo colado no corpo. Carga bem leve."}, {"nome": "Supino Reto com Barra", "series": 4, "reps": "6-8", "descanso": 150, "dica": "Escápulas presas no banco. Barra desce até o peito."}, {"nome": "Supino Inclinado Halteres", "series": 3, "reps": "8-10", "descanso": 120, "dica": "Banco a 30°. Desça até alongar o peito."}, {"nome": "Crossover ou Peck Deck", "series": 2, "reps": "12-15", "descanso": 75, "dica": "Braços levemente dobrados. Aperte 1 s no centro."}, {"nome": "Elevação Lateral na Polia", "series": 4, "reps": "12-15", "descanso": 75, "dica": "Suba até a linha do ombro. Sem balançar o tronco."}, {"nome": "Tríceps Francês na Polia", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Cotovelos para frente. Alongue atrás da cabeça."}, {"nome": "Tríceps Corda", "series": 2, "reps": "12-15", "descanso": 75, "dica": "Cotovelo parado. Abra a corda no final."}]}, {"nome": "Terça — Pull", "foco": "Costas • Bíceps", "exercicios": [{"nome": "Barra Fixa ou Puxada Alta", "series": 4, "reps": "6-10", "descanso": 120, "dica": "Peito em direção à barra. Desça com braço esticado."}, {"nome": "Remada Curvada ou Apoiada", "series": 3, "reps": "8-10", "descanso": 120, "dica": "Tronco a 45°, costas retas. Puxe para o umbigo."}, {"nome": "Remada Baixa", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Peito aberto. Cotovelos para trás."}, {"nome": "Crucifixo Invertido", "series": 3, "reps": "15", "descanso": 75, "dica": "Carga leve. Abra sem encolher o ombro."}, {"nome": "Rosca Banco Inclinado", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Braço atrás do corpo. Desça devagar."}, {"nome": "Rosca Martelo", "series": 2, "reps": "12", "descanso": 75, "dica": "Pegada neutra. Sem balançar."}]}, {"nome": "Quarta — Pernas", "foco": "Quadríceps • Panturrilha • Abdômen", "exercicios": [{"nome": "Agachamento Livre", "series": 4, "reps": "6-8", "descanso": 150, "dica": "Joelhos na linha dos pés. Desça até a paralela."}, {"nome": "Leg Press 45°", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Lombar colada no encosto. Não trave os joelhos."}, {"nome": "Cadeira Extensora", "series": 3, "reps": "12-15", "descanso": 75, "dica": "Pausa de 1 s em cima. Desça controlando."}, {"nome": "Flexora Sentada", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Quadril colado no banco. Amplitude total."}, {"nome": "Panturrilha em Pé", "series": 4, "reps": "10-15", "descanso": 75, "dica": "Pausa de 2 s embaixo. Suba o máximo."}, {"nome": "Abdominal na Polia", "series": 3, "reps": "12-15", "descanso": 75, "dica": "Enrole a coluna. Quadril parado."}]}, {"nome": "Sexta — Upper", "foco": "Superior completo", "exercicios": [{"nome": "Supino Inclinado", "series": 3, "reps": "8-10", "descanso": 120, "dica": "Banco a 30°. Controle a descida."}, {"nome": "Barra Fixa Supinada", "series": 3, "reps": "6-10", "descanso": 120, "dica": "Assistida se precisar. Sem embalo."}, {"nome": "Remada Serrote", "series": 3, "reps": "10/lado", "descanso": 120, "dica": "Costas paralelas ao chão. Cotovelo rente ao corpo."}, {"nome": "Paralelas (Dips)", "series": 3, "reps": "6-10", "descanso": 120, "dica": "Tronco levemente inclinado. Desça só até onde não dói."}, {"nome": "Elevação Lateral", "series": 3, "reps": "15-20", "descanso": 75, "dica": "Carga leve, muitas reps. Sem balançar."}, {"nome": "Tríceps Testa na Polia", "series": 3, "reps": "12", "descanso": 75, "dica": "Cotovelos fixos. Alongue bem."}, {"nome": "Rosca Scott", "series": 3, "reps": "12", "descanso": 75, "dica": "Braço apoiado no banco. Desça devagar."}]}, {"nome": "Sábado — Terra + Posterior", "foco": "Glúteo • Posterior • Core", "exercicios": [{"nome": "Levantamento Terra", "series": 4, "reps": "4-6", "descanso": 150, "dica": "Coluna neutra, barra colada. Empurre o chão."}, {"nome": "Búlgaro ou Avanço c/ Halteres", "series": 3, "reps": "8-10/perna", "descanso": 120, "dica": "Tronco firme. Joelho de trás perto do chão."}, {"nome": "Elevação Pélvica", "series": 3, "reps": "8-12", "descanso": 75, "dica": "Queixo no peito. Aperte o glúteo em cima."}, {"nome": "Mesa Flexora", "series": 3, "reps": "10-12", "descanso": 75, "dica": "Quadril no banco. Desça devagar."}, {"nome": "Panturrilha Sentado", "series": 4, "reps": "12-15", "descanso": 75, "dica": "Pausa embaixo. Amplitude total."}, {"nome": "Elevação de Pernas", "series": 3, "reps": "10-15", "descanso": 75, "dica": "Sem balanço. Joelhos até o peito."}, {"nome": "Rotação de Tronco no Cabo", "series": 3, "reps": "8-12/lado", "descanso": 75, "dica": "Gire o tronco, não os braços. Movimento controlado."}]}]};
+const GOALS = ['Ganhar massa','Força','Funcional','Treino militar / TAF','Emagrecer','Condicionamento'];
+const DOW = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+
+// ---------- helpers ----------
+function h(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs||{})){
+    if (v==null || v===false) continue;
+    if (k==='class') e.className=v;
+    else if (k==='style') e.style.cssText=v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k==='value') e.value=v;
+    else e.setAttribute(k, v===true?'':v);
+  }
+  for (const c of kids.flat(9)){ if (c==null||c===false) continue; e.append(c instanceof Node?c:document.createTextNode(String(c))); }
+  return e;
+}
+const pad = n => String(n).padStart(2,'0');
+const fmt = s => { s=Math.max(0,Math.round(s)); const m=Math.floor(s/60); return m>=60? `${Math.floor(m/60)}h${pad(m%60)}` : `${pad(m)}:${pad(s%60)}`; };
+const today = (d=new Date()) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const key = s => String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const num = v => { const n = parseFloat(String(v??'').replace(',','.')); return isFinite(n)?n:null; };
+const repRange = r => { const m = String(r||'').match(/\d+/g); if(!m) return null; const a=m.map(Number); return {min:Math.min(...a), max:Math.max(...a)}; };
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const clone = o => JSON.parse(JSON.stringify(o));
+
+// ---------- storage: nuvem (db) com reserva no aparelho ----------
+const LS = {
+  get(k){ try { return JSON.parse(localStorage.getItem('mt_'+k)); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem('mt_'+k, JSON.stringify(v)); } catch {} }
+};
+const Store = {
+  mode:'local', db:null, uid:null, q:{},
+  async init(){
+    try {
+      if (!window.claude?.use){ if (await fbInit().catch(()=>false)) this.mode='firebase'; return; }
+      const [db,user] = await Promise.all([claude.use('db'), claude.use('user')]);
+      if (db && user){ const id = await user.id(); if (id){ this.db=db; this.uid=id; this.mode='cloud'; } }
+    } catch {}
+  },
+  appRef(){ return this.db.doc(`data/users/${this.uid}/app`); },
+  liveRef(){ return this.db.doc(`data/users/${this.uid}/live`); },
+  sessCol(){ return this.appRef().collection('sessions'); },
+  queue(name, fn){
+    this.q[name] = (this.q[name]||Promise.resolve()).then(fn).catch(e => {
+      if (e && e.code==='invalid_argument'){ this.mode='local'; toast('Sem permissão para salvar na nuvem: salvando só neste aparelho.'); }
+      else if (e && e.code==='quota_exceeded') toast('Espaço de dados cheio. Apague treinos antigos.');
+      else toast('Não consegui salvar agora. Tento de novo na próxima alteração.');
+    });
+    return this.q[name];
+  },
+  async load(){
+    if (this.mode==='firebase'){
+      const m = FB.m, uid = FB.user.uid;
+      const [a, s, l] = await Promise.all([ m.getDoc(this.fbUser()), m.getDocs(m.query(m.collection(FB.db,'users',uid,'sessions'), m.orderBy('start','desc'))), m.getDoc(m.doc(FB.db,'users',uid,'meta','live')) ]);
+      const ad = a.exists() ? a.data() : null;
+      return { app: ad?.app||null, gem: ad?.gem||null, sessions: s.docs.map(d=>d.data()), live: l.exists() && l.data().active ? l.data().live : null };
+    }
+    if (this.mode!=='cloud') return { app: LS.get('app'), sessions: LS.get('sessions')||[], live: LS.get('live') };
+    const [a, s, l] = await Promise.all([ this.appRef().get(), this.sessCol().orderBy('start','desc').limit(1000).get(), this.liveRef().get() ]);
+    return { app: a.exists? clone(a.data()) : null, sessions: s.docs.map(d=>clone(d.data())), live: l.exists && l.data().active ? clone(l.data().live) : null };
+  },
+  fbUser(){ return FB.m.doc(FB.db,'users',FB.user.uid); },
+  saveApp(app){ app.updatedAt = Date.now(); LS.set('app',app); if (this.mode==='firebase') return fbSave(FB.m.setDoc(this.fbUser(), {app, gem:Gem.cfg||null})); if (this.mode==='cloud') return this.queue('app', ()=>this.appRef().set(app)); },
+  saveSession(s){
+    const all = [s, ...State.sessions.filter(x=>x.id!==s.id)]; LS.set('sessions', all);
+    if (this.mode==='firebase') return fbSave(FB.m.setDoc(FB.m.doc(FB.db,'users',FB.user.uid,'sessions',s.id), s));
+    if (this.mode==='cloud') return this.queue('s'+s.id, ()=>this.sessCol().doc(s.id).set(s));
+  },
+  delSession(id, date){ LS.set('sessions', State.sessions.filter(x=>x.id!==id)); if (this.mode==='firebase') return fbSave(FB.m.deleteDoc(FB.m.doc(FB.db,'users',FB.user.uid,'sessions',id))); if (this.mode==='cloud') return this.queue('s'+id, ()=>this.sessCol().doc(id).delete()); },
+  saveLive(live){ LS.set('live', live); if (this.mode==='firebase') return fbSave(FB.m.setDoc(FB.m.doc(FB.db,'users',FB.user.uid,'meta','live'), live?{active:true,live}:{active:false})); if (this.mode==='cloud') return this.queue('live', ()=>this.liveRef().set(live?{active:true,live}:{active:false})); }
+};
+
+// ---------- sons ----------
+function vib(p){ try { navigator.vibrate?.(p); } catch {} }
+const Sound = {
+  ctx:null, on: LS.get('sound')!==false,
+  unlock(){ try { if (!this.ctx) this.ctx = new (window.AudioContext||window.webkitAudioContext)(); if (this.ctx.state==='suspended') this.ctx.resume(); } catch {} },
+  tone(f, dur, at=0, type='sine', vol=.28){
+    if (!this.on || !this.ctx) return;
+    try { const c=this.ctx, t=c.currentTime+at, o=c.createOscillator(), g=c.createGain(); o.type=type; o.frequency.value=f;
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+.012); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+      o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+dur+.03); } catch {}
+  },
+  start(){ this.unlock(); this.tone(523,.12,0,'triangle'); this.tone(784,.2,.11,'triangle'); vib(60); },
+  stop(){ this.unlock(); this.tone(988,.1,0,'square',.14); this.tone(1319,.1,.1,'square',.14); this.tone(1568,.22,.2,'triangle'); vib([70,50,70]); },
+  tick(){ this.tone(660,.07,0,'square',.12); vib(30); },
+  go(){ this.tone(659,.14,0,'triangle'); this.tone(784,.14,.15,'triangle'); this.tone(1047,.4,.3,'triangle',.35); vib([200,80,200]); },
+  done(){ [523,659,784,1047,1319].forEach((f,i)=>this.tone(f,.22,i*.11,'triangle')); vib([100,60,100,60,250]); }
+};
+document.addEventListener('pointerdown', ()=>Sound.unlock(), {passive:true});
+
+// ---------- login Google + nuvem: Firebase (quando hospedado fora do Claude) ----------
+const FB = { on:false, m:null, app:null, auth:null, db:null, user:null };
+const FB_VERSION = '12.18.0';
+async function fbInit(){
+  const cfg = window.FIREBASE_CONFIG;
+  if (!cfg || !cfg.apiKey || /COLE|SUA/i.test(cfg.apiKey)) return false;
+  const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+  const [a, au, fs] = await Promise.all([import(base+'firebase-app.js'), import(base+'firebase-auth.js'), import(base+'firebase-firestore.js')]);
+  FB.m = {...a, ...au, ...fs};
+  FB.app = a.initializeApp(cfg);
+  FB.auth = au.getAuth(FB.app);
+  try { FB.db = fs.initializeFirestore(FB.app, {ignoreUndefinedProperties:true, localCache: fs.persistentLocalCache({tabManager: fs.persistentMultipleTabManager()})}); }
+  catch { FB.db = fs.initializeFirestore(FB.app, {ignoreUndefinedProperties:true}); }
+  FB.on = true; return true;
+}
+function authErr(e){
+  const c = e?.code||'';
+  if (c==='auth/popup-closed-by-user' || c==='auth/cancelled-popup-request') return '';
+  if (c==='auth/unauthorized-domain') return 'Este endereço não está autorizado no Firebase. Adicione o domínio em Authentication → Configurações → Domínios autorizados.';
+  if (c==='auth/network-request-failed') return 'Sem internet. Conecte e tente de novo.';
+  if (c==='auth/operation-not-allowed') return 'O login com Google não está ativado no Firebase (Authentication → Método de login).';
+  return 'Não consegui entrar: ' + (e?.message||c);
+}
+async function signIn(){
+  const m = FB.m; const p = new m.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
+  State.loginErr = ''; render();
+  try { await m.signInWithPopup(FB.auth, p); }
+  catch (e){
+    if (e?.code==='auth/popup-blocked' || e?.code==='auth/operation-not-supported-in-this-environment'){ try { await m.signInWithRedirect(FB.auth, p); } catch (e2){ State.loginErr = authErr(e2); } }
+    else State.loginErr = authErr(e);
+    render();
+  }
+}
+function fbSave(p){ p.catch(e=>toast('Não consegui salvar na nuvem: ' + (e?.code||e?.message||'erro') + '. Fica salvo no aparelho.')); }
+function vLogin(){
+  return h('div',{style:'min-height:80vh;display:flex;flex-direction:column;justify-content:center;gap:14px;text-align:center'},
+    h('div',{class:'big',style:'color:var(--acc)'},'MEU TREINO'),
+    h('p',{style:'font-size:18px;margin:0'},'Sua ficha, cronômetro e progressão de carga no bolso.'),
+    h('p',{class:'mute',style:'margin:0 0 10px'},'Entre com sua conta Google: tudo fica salvo nela e aparece em qualquer celular ou computador.'),
+    h('button',{class:'pri',style:'min-height:56px;font-size:18px',onclick:signIn},'Entrar com Google'),
+    State.loginErr ? h('div',{class:'banner',role:'alert'}, State.loginErr) : null);
+}
+
+// ---------- IA própria: Gemini (quando hospedado fora do Claude) ----------
+const Gem = {
+  cfg: LS.get('gem'),
+  on(){ return !sample && !!this.cfg?.key; },
+  b64(file){ return new Promise((ok,no)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); }); },
+  parse(t){ try { return JSON.parse(t); } catch {} const m = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) try { return JSON.parse(m[1]); } catch {} const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a>=0 && b>a) return JSON.parse(t.slice(a,b+1)); throw new Error('json'); },
+  async ask(prompt, files, json, signal){
+    const parts = [{text:prompt}];
+    for (const f of files||[]) parts.push({inline_data:{mime_type:f.type, data: await this.b64(f)}});
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.cfg.model||'gemini-3.8-flash')}:generateContent`, {
+      method:'POST', signal, headers:{'Content-Type':'application/json','x-goog-api-key':this.cfg.key},
+      body: JSON.stringify({contents:[{role:'user', parts}], generationConfig: json? {responseMimeType:'application/json'} : {}})});
+    if (!r.ok){ let m=''; try { m = (await r.json()).error?.message||''; } catch {} const e = new Error(m); e.status = r.status; throw e; }
+    const d = await r.json(); const t = (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+    if (!t) throw new Error('vazio');
+    return json ? this.parse(t) : t;
+  }
+};
+const aiOn = () => !!sample || Gem.on();
+async function askAI(prompt, {files, json, signal}={}){
+  if (sample){ const o = {signal, modelTier:'default'}; if (files?.length) o.images = files; if (!json) o.cache = false; return json ? sample.json(prompt, o) : (await sample(prompt, o)).text; }
+  return Gem.ask(prompt, files, json, signal);
+}
+function aiErr(e){
+  const c = e?.code;
+  if (e?.name==='AbortError' || c==='cancelled') return null;
+  if (c==='not_granted'||c==='sampling_disabled') return 'O uso da IA não foi permitido.';
+  if (c==='rate_limited' || e?.status===429) return 'Muitas análises seguidas (ou limite da chave). Espere um pouco e tente de novo.';
+  if (c==='image_rejected') return 'Não consegui ler esse arquivo. Tente outra foto, mais nítida.';
+  if (e?.status===400 || e?.status===403) return 'A chave ou o modelo da IA não funcionou: confira em Ajustes. ' + (e.message||'');
+  if (e?.status===404) return 'Modelo da IA não encontrado: confira o nome em Ajustes.';
+  return 'Não consegui falar com a IA agora. Tente de novo.';
+}
+
+// ---------- estado ----------
+const State = { tab:'hoje', app:null, sessions:[], live:null, loading:true, warn:'', ai:null, aiOut:null, aiBusy:false, files:[], form:{goal:'', text:'', dias:'', nivel:'', tempo:'', ficha:''}, editing:false, draft:null, exSel:'', advice:null, restEnd:0, restFor:'' };
+let sample = null, imgLimits = null;
+
+function toast(msg){ State.warn = msg; render(); setTimeout(()=>{ if (State.warn===msg){ State.warn=''; render(); } }, 6000); }
+
+// ---------- dados derivados ----------
+function lastFor(name, beforeId){
+  const k = key(name);
+  for (const s of State.sessions){ if (s.type!=='treino' || s.id===beforeId) continue; const e = (s.ex||[]).find(x=>key(x.name)===k); if (e && e.sets?.some(t=>t.done)) return {sess:s, ex:e}; }
+  return null;
+}
+function suggestion(exPlan){
+  const last = lastFor(exPlan.nome); const rr = repRange(exPlan.reps);
+  if (!last || !rr) return null;
+  const done = last.ex.sets.filter(t=>t.done && num(t.w)!=null);
+  if (!done.length) return null;
+  const w = Math.max(...done.map(t=>num(t.w)));
+  const reps = done.map(t=>num(t.r)||0);
+  const base = `Última vez: ${done.map(t=>`${t.w}kg×${t.r||'?'}`).join(' · ')}`;
+  if (done.length >= exPlan.series && reps.every(r=>r>=rr.max)) return {base, tip:`Bateu o topo da faixa em todas. Suba para ${+(w+2.5).toFixed(1)} kg (ou o menor salto disponível).`, w: +(w+2.5).toFixed(1)};
+  if (reps.some(r=>r<rr.min)) return {base, tip:`Ficou abaixo de ${rr.min} reps. Mantenha ${w} kg e busque mais reps.`, w};
+  return {base, tip:`Mantenha ${w} kg e tente 1 rep a mais em cada série.`, w};
+}
+function weekDays(){
+  const d = new Date(); const start = new Date(d); start.setDate(d.getDate() - ((d.getDay()+6)%7));
+  return [...Array(7)].map((_,i)=>{ const x=new Date(start); x.setDate(start.getDate()+i); return x; });
+}
+function byDate(){ const m={}; for (const s of State.sessions){ (m[s.date] ||= []).push(s); } return m; }
+function nextDayIdx(){
+  const days = State.app?.plan?.dias||[]; if (!days.length) return 0;
+  const last = State.sessions.find(s=>s.type==='treino' && s.planName===State.app.plan.nome);
+  return last ? (last.dayIdx+1) % days.length : 0;
+}
+
+// ---------- render ----------
+const view = document.getElementById('view');
+function render(){
+  document.querySelectorAll('nav.tabs button').forEach(b=> b.toggleAttribute('aria-current', b.dataset.tab===State.tab) || b.setAttribute('aria-current', b.dataset.tab===State.tab?'page':'false'));
+  document.querySelector('nav.tabs').hidden = !!State.needLogin;
+  const v = State.needLogin ? vLogin() : {hoje:vHoje, plano:vPlano, hist:vHist, ficha:vFicha}[State.tab]();
+  view.replaceChildren(...[
+    State.warn ? h('div',{class:'banner',role:'status'}, State.warn) : null,
+    State.loading ? h('p',{class:'mute'},'Carregando seus dados…') : v
+  ].filter(Boolean));
+  renderSess(); renderRest();
+}
+function storeNote(){
+  const t = Store.mode==='cloud' ? 'Dados salvos na sua conta do Claude: aparecem em qualquer aparelho.'
+    : Store.mode==='firebase' ? `Salvo na sua conta Google (${FB.user?.email||''}). Funciona sem internet e sincroniza sozinho.`
+    : 'Salvando só neste aparelho.';
+  return h('p',{class:'mute small'}, t, ' ', h('button',{class:'ghost small',style:'min-height:36px;padding:4px 10px',onclick:openSettings},'Ajustes'));
+}
+function gearIcon(){ const NS='http://www.w3.org/2000/svg'; const s=document.createElementNS(NS,'svg'); s.setAttribute('viewBox','0 0 24 24'); s.setAttribute('width','20'); s.setAttribute('height','20'); s.setAttribute('aria-hidden','true'); s.setAttribute('style','vertical-align:-4px'); const c=document.createElementNS(NS,'circle'); c.setAttribute('cx','12'); c.setAttribute('cy','12'); c.setAttribute('r','3.5'); const p=document.createElementNS(NS,'path'); p.setAttribute('d','M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1'); for (const e of [c,p]){ e.setAttribute('fill','none'); e.setAttribute('stroke','currentColor'); e.setAttribute('stroke-width','2'); e.setAttribute('stroke-linecap','round'); s.append(e); } return s; }
+
+// ---------- ajustes ----------
+function backupText(){ return JSON.stringify({v:1, exportedAt:new Date().toISOString(), app:State.app, sessions:State.sessions}); }
+function exportFile(){ try { const url = URL.createObjectURL(new Blob([backupText()],{type:'application/json'})); const a = h('a',{href:url, download:`meu-treino-backup-${today()}.json`}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 5000); } catch { toast('Não consegui baixar aqui: use Copiar backup.'); } }
+function importText(txt){
+  const d = JSON.parse(txt); if (!d || !Array.isArray(d.sessions)) throw new Error('formato');
+  let n = 0;
+  for (const x of d.sessions){ if (x && typeof x.id==='string' && typeof x.date==='string' && typeof x.start==='number' && !State.sessions.some(y=>y.id===x.id)){ Store.saveSession(x); State.sessions.push(x); n++; } }
+  State.sessions.sort((a,b)=>b.start-a.start);
+  if (d.app?.plan?.dias && (!State.app || (d.app.updatedAt||0) > (State.app.updatedAt||0))){ State.app = d.app; Store.saveApp(State.app); }
+  return n;
+}
+function openSettings(){
+  const gm = {key:Gem.cfg?.key||'', model:Gem.cfg?.model||'gemini-3.8-flash'};
+  let msg = '', busy = false, paste = '';
+  const sec = (title, ...kids) => h('div',{style:'border-top:1px solid var(--line);padding-top:14px;margin-top:14px'}, h('h3',{}, title), ...kids);
+  const draw = () => modal(h('div',{},
+    h('div',{class:'row'}, h('h2',{style:'flex:3'},'Ajustes'), h('button',{class:'ghost',style:'flex:0 0 auto',onclick:closeModal},'Fechar')),
+    msg ? h('div',{class:'banner',role:'status'}, msg) : null,
+    sec('Sons do cronômetro',
+      h('p',{class:'mute small'},'Toca ao iniciar e concluir a série, nos 3 últimos segundos do descanso e quando ele acaba. No iPhone, tire do modo silencioso.'),
+      h('div',{class:'row'}, h('button',{class: Sound.on?'pri':'', onclick:()=>{ Sound.on=!Sound.on; LS.set('sound', Sound.on); draw(); }}, Sound.on?'Som ligado':'Som desligado'), h('button',{onclick:()=>{ Sound.unlock(); Sound.start(); setTimeout(()=>Sound.stop(),500); setTimeout(()=>Sound.go(),1100); }},'Testar som'))),
+    sec('Conta',
+      Store.mode==='cloud' ? h('p',{},'Seus treinos ficam salvos na sua conta do Claude, automaticamente.')
+      : Store.mode==='firebase' ? h('div',{}, h('p',{}, 'Conectado como ', h('b',{}, FB.user?.displayName || ''), ' ', h('span',{class:'mute'}, FB.user?.email||'')), h('p',{class:'mute small'},'Tudo é salvo na sua conta e aparece em qualquer aparelho onde você entrar.'),
+          h('button',{class:'ghost',style:'color:var(--bad)',onclick:async()=>{ closeModal(); await FB.m.signOut(FB.auth); }},'Sair da conta'))
+      : h('p',{class:'mute small'},'Login não configurado: os treinos ficam só neste aparelho. Use o Backup abaixo para não perder nada.')),
+    sample ? null : sec('IA (Gemini)',
+      h('p',{class:'mute small'},'Para ler a foto (ou PDF) da ficha. Crie sua chave grátis em aistudio.google.com/apikey. Ela fica salva na sua conta e vale em todos os seus aparelhos.'),
+      h('label',{for:'gk'},'Chave da API do Gemini'), h('input',{id:'gk',type:'password',autocomplete:'off',value:gm.key,oninput:e=>gm.key=e.target.value.trim()}),
+      h('label',{for:'gmo'},'Modelo'), h('input',{id:'gmo',value:gm.model,oninput:e=>gm.model=e.target.value.trim()}),
+      h('div',{class:'row',style:'margin-top:12px'}, h('button',{class:'pri',onclick:()=>{ Gem.cfg = gm.key? {key:gm.key, model:gm.model||'gemini-3.8-flash'} : null; LS.set('gem', Gem.cfg); saveGem(); msg = gm.key? 'Leitura de fotos ligada.' : 'Leitura de fotos desligada.'; render(); draw(); }},'Salvar IA'),
+        Gem.cfg ? h('button',{class:'ghost',onclick:()=>{ Gem.cfg=null; LS.set('gem',null); saveGem(); gm.key=''; msg='Chave removida.'; render(); draw(); }},'Remover chave') : null)),
+    sec('Backup',
+      h('p',{class:'mute small'},'Guarde uma cópia de tudo (ficha e treinos) ou traga de outro aparelho. Importar junta com o que já existe, sem apagar nada.'),
+      h('div',{class:'row'}, h('button',{onclick:exportFile},'Baixar backup'), h('button',{onclick:async()=>{ try { await navigator.clipboard.writeText(backupText()); msg='Backup copiado. Cole num lugar seguro.'; } catch { msg='Não consegui copiar aqui.'; } draw(); }},'Copiar backup')),
+      h('label',{for:'bf'},'Importar arquivo de backup'), h('input',{id:'bf',type:'file',accept:'application/json,.json',onchange:async e=>{ const f=e.target.files[0]; if(!f) return; try { const n = importText(await f.text()); msg=`${n} treino(s) importado(s).`; } catch { msg='Arquivo de backup inválido.'; } render(); draw(); }}),
+      h('label',{for:'bt'},'Ou cole o texto do backup'), h('textarea',{id:'bt',value:paste,oninput:e=>paste=e.target.value}),
+      h('button',{style:'margin-top:8px',onclick:()=>{ try { const n = importText(paste); paste=''; msg=`${n} treino(s) importado(s).`; } catch { msg='Texto de backup inválido.'; } render(); draw(); }},'Importar texto'))
+  ));
+  draw();
+}
+
+function vHoje(){
+  const bd = byDate(); const t = today(); const td = bd[t]||[];
+  const doneToday = td.find(s=>s.type==='treino'); const restToday = td.find(s=>s.type==='descanso');
+  const week = h('div',{class:'week'}, weekDays().map(d=>{
+    const ds=today(d); const ss=bd[ds]||[]; const tr=ss.some(s=>s.type==='treino'); const rs=ss.some(s=>s.type==='descanso');
+    return h('div',{class:`day ${tr?'t':rs?'r':''} ${ds===t?'today':''}`, title: tr?'Treinou':rs?'Descanso':''}, DOW[d.getDay()], h('b',{}, d.getDate()));
+  }));
+  const plan = State.app?.plan;
+  let main;
+  if (!plan){
+    main = h('div',{class:'card'}, h('h2',{},'Comece pela sua ficha'), h('p',{class:'mute'},'Envie a foto ou o PDF da sua ficha para a IA analisar, ou use o modelo pronto.'),
+      h('div',{class:'row'}, h('button',{class:'pri',onclick:()=>{State.tab='ficha';render();}},'Enviar minha ficha'), h('button',{onclick:()=>usePlan(clone(TEMPLATE), null)},'Usar modelo pronto')));
+  } else if (State.live){
+    main = h('div',{class:'card'}, h('h2',{},'Treino em andamento'), h('p',{class:'mute'}, State.live.dayName), h('button',{class:'pri',style:'width:100%',onclick:()=>{State.live.open=true;render();}},'Continuar treino'));
+  } else if (doneToday){
+    main = h('div',{class:'card'}, h('h2',{},'Treino de hoje feito ✓'), h('p',{}, `${doneToday.dayName} • ${fmt(doneToday.dur)} • ${doneToday.setsDone} séries`), h('p',{class:'mute small'},'Descanse, coma bem e durma. Amanhã tem mais.'),
+      h('button',{class:'ghost',onclick:()=>chooseDay()},'Fazer outro treino'));
+  } else if (restToday){
+    main = h('div',{class:'card'}, h('h2',{},'Hoje é descanso'), h('p',{class:'mute'},'Check-in de descanso registrado.'),
+      h('div',{class:'row'}, h('button',{onclick:()=>chooseDay()},'Mudei de ideia, vou treinar'), h('button',{class:'ghost',onclick:()=>{ State.sessions=State.sessions.filter(s=>s!==restToday); Store.delSession(restToday.id, restToday.date); render(); }},'Desfazer')));
+  } else {
+    const nx = plan.dias[nextDayIdx()];
+    main = h('div',{class:'card'}, h('h2',{},'Foi à academia hoje?'), h('p',{class:'mute'}, `Próximo da sua ficha: ${nx?.nome||''}`),
+      h('div',{class:'row'}, h('button',{class:'pri',onclick:()=>chooseDay()},'Sim, bora treinar'), h('button',{onclick:checkinRest},'Não, hoje descanso')));
+  }
+  const monthCount = State.sessions.filter(s=>s.type==='treino' && s.date.slice(0,7)===t.slice(0,7)).length;
+  return h('div',{}, h('div',{class:'row'}, h('h1',{style:'flex:3'},'Meu Treino'), h('button',{class:'ghost',style:'flex:0 0 auto','aria-label':'Ajustes',onclick:openSettings}, gearIcon(), ' Ajustes')), h('p',{class:'mute'}, new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})), week, main,
+    plan ? h('p',{class:'mute small'}, `${monthCount} treino(s) neste mês • Ficha: ${plan.nome}`) : null, storeNote());
+}
+
+function chooseDay(){
+  const days = State.app.plan.dias; const nx = nextDayIdx();
+  modal(h('div',{}, h('h2',{},'Qual treino hoje?'),
+    h('div',{class:'list'}, days.map((d,i)=> h('div',{class:'ex-row'}, h('div',{}, h('b',{}, d.nome), h('div',{class:'mute small'}, `${d.foco||''} • ${d.exercicios.length} exercícios`), i===nx? h('div',{class:'tag small'},'Sugerido') : null),
+      h('button',{class:i===nx?'pri':'',onclick:()=>{closeModal(); startSession(i);}},'Começar')))),
+    h('button',{class:'ghost',style:'width:100%;margin-top:10px',onclick:closeModal},'Cancelar')));
+}
+function checkinRest(){
+  const s = {id:uid(), type:'descanso', date:today(), start:Date.now()};
+  Store.saveSession(s); State.sessions.unshift(s); render();
+}
+
+// ---------- sessão ----------
+let wake = null;
+async function keepAwake(on){ try { if (on && 'wakeLock' in navigator && !wake) wake = await navigator.wakeLock.request('screen'); if (!on && wake){ await wake.release(); wake=null; } } catch {} }
+function startSession(i){
+  const d = State.app.plan.dias[i];
+  State.live = { id:uid(), dayIdx:i, dayName:d.nome, planName:State.app.plan.nome, start:Date.now(), open:true,
+    ex: d.exercicios.map(e=>{ const sg = suggestion(e); const last = lastFor(e.nome);
+      return { name:e.nome, series:e.series, reps:e.reps, descanso:e.descanso||90, dica:e.dica||'', sug: sg,
+        sets:[...Array(Math.max(1,e.series|0))].map((_,k)=>({ w: sg?.w ?? (last?.ex.sets[k]?.w ?? ''), r:'', done:false, t:0, run:0 })) }; }) };
+  Store.saveLive(stripLive()); keepAwake(true); render();
+}
+function stripLive(){ const l = clone(State.live); delete l.open; return l; }
+let liveTimer = null;
+function saveLiveSoon(){ clearTimeout(liveTimer); liveTimer = setTimeout(()=>{ if (State.live) Store.saveLive(stripLive()); }, 1500); }
+
+const sessEl = document.getElementById('sess');
+function renderSess(){
+  const L = State.live;
+  if (!L || !L.open){ sessEl.replaceChildren(); return; }
+  const cards = L.ex.map((e,ei)=>{
+    const rr = repRange(e.reps);
+    return h('div',{class:'card'},
+      h('div',{class:'row',style:'align-items:flex-start'}, h('div',{style:'flex:3'}, h('h3',{}, `${ei+1}. ${e.name}`), h('div',{class:'mute small'}, `${e.series} × ${e.reps} • descanso ${e.descanso}s`)),
+        h('button',{class:'ghost small',style:'flex:0 0 auto;min-height:40px','aria-label':'Remover exercício',onclick:()=>{ if (L.ex.length>1){ L.ex.splice(ei,1); saveLiveSoon(); render(); } }},'✕')),
+      e.dica ? h('div',{class:'mute small',style:'margin-top:4px'}, e.dica) : null,
+      e.sug ? h('div',{class:'hint'}, h('div',{}, e.sug.base), h('b',{}, e.sug.tip)) : h('div',{class:'hint'},'Primeira vez: escolha uma carga que deixe 1-2 reps sobrando.'),
+      h('div',{class:'set mute small',style:'padding-top:10px'}, h('span',{},'#'), h('span',{style:'text-align:center'},'kg'), h('span',{style:'text-align:center'}, `reps${rr?` (${e.reps})`:''}`), h('span',{})),
+      e.sets.map((t,si)=> h('div',{class:`set ${t.done?'done':''} ${t.run?'run':''}`},
+        h('b',{}, si+1),
+        h('input',{inputmode:'decimal','aria-label':`Carga série ${si+1}`, value:t.w, placeholder:'kg', oninput:ev=>{ t.w=ev.target.value; saveLiveSoon(); }}),
+        h('input',{inputmode:'numeric','aria-label':`Repetições série ${si+1}`, value:t.r, placeholder: rr? String(rr.max):'reps', oninput:ev=>{ t.r=ev.target.value; saveLiveSoon(); }}),
+        h('button',{class:'go','data-run': t.run? String(t.run):null, onclick:()=>tapSet(ei,si,rr)}, t.done? `✓ ${fmt(t.t)}` : t.run? `Concluir ${fmt((Date.now()-t.run)/1000)}` : 'Iniciar'))),
+      h('div',{class:'row',style:'margin-top:6px'}, h('button',{class:'ghost small',onclick:()=>{ const lt=e.sets[e.sets.length-1]; e.sets.push({w:lt?.w||'',r:'',done:false,t:0,run:0}); saveLiveSoon(); render(); }},'+ Série'))
+    );
+  });
+  const doneSets = L.ex.reduce((a,e)=>a+e.sets.filter(t=>t.done).length,0), allSets = L.ex.reduce((a,e)=>a+e.sets.length,0);
+  sessEl.replaceChildren(h('div',{class:'sess',role:'dialog','aria-label':'Treino em andamento'},
+    h('header',{}, h('div',{class:'row'}, h('div',{style:'flex:2'}, h('div',{class:'mute small'}, L.dayName), h('div',{class:'big','data-elapsed':'1'}, fmt((Date.now()-L.start)/1000))),
+      h('div',{style:'flex:0 0 auto;display:flex;flex-direction:column;gap:6px'}, h('button',{class:'pri',onclick:finishAsk},'Finalizar'), h('button',{class:'ghost small',onclick:()=>{L.open=false;render();}},'Minimizar'))),
+      h('div',{class:'mute small'}, `${doneSets}/${allSets} séries feitas • toque em Iniciar ao começar a série e em Concluir ao terminar: o descanso começa sozinho`)),
+    h('main',{}, cards)));
+}
+function tapSet(ei,si,rr){
+  const t = State.live.ex[ei].sets[si];
+  if (t.done){ t.done=false; t.t=0; render(); saveLiveSoon(); return; }
+  if (!t.run){ t.run = Date.now(); State.restEnd=0; Sound.start(); render(); saveLiveSoon(); return; }
+  t.t = Math.round((Date.now()-t.run)/1000); t.run=0; t.done=true;
+  if (!t.r && rr) t.r = String(rr.max);
+  const e = State.live.ex[ei];
+  State.restEnd = Date.now() + e.descanso*1000; State.restFor = e.name; State.lastTick = 0; Sound.stop();
+  Store.saveLive(stripLive()); render();
+}
+const restEl = document.getElementById('restbar');
+function renderRest(){
+  if (!State.restEnd || !State.live?.open){ restEl.replaceChildren(); return; }
+  restEl.replaceChildren(h('div',{class:'rest',role:'timer','aria-label':'Descanso'},
+    h('div',{style:'flex:1'}, h('div',{class:'small'},'Descanso'), h('div',{class:'big','data-rest':'1'}, fmt((State.restEnd-Date.now())/1000))),
+    h('button',{onclick:()=>{State.restEnd+=15000; tick();}},'+15s'), h('button',{onclick:()=>{State.restEnd=0; render();}},'Pular')));
+}
+function tick(){
+  if (!State.live) return;
+  const el = sessEl.querySelector('[data-elapsed]'); if (el) el.textContent = fmt((Date.now()-State.live.start)/1000);
+  sessEl.querySelectorAll('[data-run]').forEach(b=>{ b.textContent = `Concluir ${fmt((Date.now()-Number(b.dataset.run))/1000)}`; });
+  if (State.restEnd){
+    const left = (State.restEnd-Date.now())/1000; const r = restEl.querySelector('[data-rest]');
+    if (left<=0){ State.restEnd=0; Sound.go(); toast('Descanso acabou: próxima série!'); }
+    else { if (r) r.textContent = fmt(left); const sec = Math.ceil(left); if (sec<=3 && sec!==State.lastTick){ State.lastTick = sec; Sound.tick(); } }
+  }
+}
+setInterval(tick, 250);
+
+function finishAsk(){
+  const n = State.live.ex.reduce((a,e)=>a+e.sets.filter(t=>t.done).length,0);
+  modal(h('div',{}, h('h2',{},'Finalizar treino?'), h('p',{class:'mute'}, n? `${n} séries concluídas serão salvas.` : 'Nenhuma série concluída ainda.'),
+    h('div',{class:'row'}, h('button',{class:'pri',onclick:finish, disabled:!n},'Salvar treino'), h('button',{onclick:closeModal},'Voltar')),
+    h('button',{class:'ghost',style:'width:100%;margin-top:10px;color:var(--bad)',onclick:()=>{ State.live=null; State.restEnd=0; Store.saveLive(null); keepAwake(false); closeModal(); }},'Descartar treino')));
+}
+function finish(){
+  const L = State.live; const end = Date.now();
+  const ex = L.ex.map(e=>({ name:e.name, series:e.series, reps:e.reps, sets:e.sets.filter(t=>t.done).map(t=>({w:t.w,r:t.r,t:t.t,done:true})) })).filter(e=>e.sets.length);
+  const vol = ex.reduce((a,e)=>a+e.sets.reduce((b,t)=>b+(num(t.w)||0)*(num(t.r)||0),0),0);
+  const prs = ex.filter(e=>{ const best = Math.max(0,...e.sets.map(t=>num(t.w)||0)); const prev = State.sessions.filter(s=>s.type==='treino').flatMap(s=>(s.ex||[]).filter(x=>key(x.name)===key(e.name))).flatMap(x=>x.sets.map(t=>num(t.w)||0)); return prev.length && best>Math.max(...prev); }).map(e=>e.name);
+  const s = { id:L.id, type:'treino', date:today(new Date(L.start)), start:L.start, end, dur:Math.round((end-L.start)/1000), dayIdx:L.dayIdx, dayName:L.dayName, planName:L.planName, ex, vol:Math.round(vol), setsDone: ex.reduce((a,e)=>a+e.sets.length,0) };
+  Store.saveSession(s); State.sessions.unshift(s); State.live=null; State.restEnd=0; Store.saveLive(null); keepAwake(false); Sound.done();
+  modal(h('div',{}, h('h2',{},'Treino salvo!'),
+    h('div',{class:'stats'}, h('div',{}, h('span',{class:'num'}, fmt(s.dur)), 'duração'), h('div',{}, h('span',{class:'num'}, s.setsDone), 'séries'), h('div',{}, h('span',{class:'num'}, s.vol.toLocaleString('pt-BR')), 'kg movidos')),
+    prs.length ? h('p',{}, h('b',{},'Recorde de carga: '), prs.join(', ')) : null,
+    h('button',{class:'pri',style:'width:100%;margin-top:14px',onclick:closeModal},'Fechar')));
+}
+
+// ---------- modal ----------
+const modalEl = document.getElementById('modal');
+function modal(content){ modalEl.replaceChildren(h('div',{class:'modal',onclick:e=>{ if(e.target===e.currentTarget) closeModal(); }}, h('div',{role:'dialog','aria-modal':'true'}, content))); render(); }
+function closeModal(){ modalEl.replaceChildren(); render(); }
+
+// ---------- plano ----------
+function vPlano(){
+  const app = State.app;
+  if (!app?.plan) return h('div',{}, h('h1',{},'Treino'), h('div',{class:'card'}, h('p',{},'Você ainda não tem uma ficha.'), h('div',{class:'row'}, h('button',{class:'pri',onclick:()=>{State.tab='ficha';render();}},'Enviar minha ficha'), h('button',{onclick:()=>usePlan(clone(TEMPLATE),null)},'Usar modelo pronto'))));
+  if (State.editing) return vEdit();
+  return h('div',{}, h('div',{class:'row'}, h('h1',{style:'flex:3'}, app.plan.nome), h('button',{style:'flex:0 0 auto',onclick:()=>{State.draft=clone(app.plan); State.editing=true; render();}},'Editar')),
+    app.goal ? h('p',{class:'mute'}, `Objetivo: ${app.goal}`) : null,
+    app.prev ? h('button',{class:'ghost small',onclick:()=>{ const p = app.prev; State.form.goal=''; usePlan(p.plan, p.analysis); }},'Voltar para a ficha anterior') : null,
+    app.plan.dias.map((d,i)=> h('div',{class:'card'}, h('div',{class:'row'}, h('div',{style:'flex:3'}, h('h2',{}, d.nome), h('div',{class:'mute small'}, d.foco||'')), h('button',{class:'pri',style:'flex:0 0 auto',onclick:()=>startSession(i), disabled:!!State.live},'Treinar')),
+      h('div',{class:'list',style:'margin-top:8px'}, d.exercicios.map(e=> h('div',{class:'ex-row'}, h('div',{}, h('div',{}, e.nome), e.dica? h('div',{class:'mute small'}, e.dica):null), h('span',{class:'tag'}, `${e.series}×${e.reps}`)))))));
+}
+function vEdit(){
+  const p = State.draft;
+  const inp = (o,k,attrs={}) => h('input',{value:o[k]??'', oninput:ev=>{ o[k] = attrs.n? (parseInt(ev.target.value)||0) : ev.target.value; }, ...attrs});
+  return h('div',{}, h('h1',{},'Editar ficha'), h('label',{for:'pn'},'Nome da ficha'), inp(p,'nome',{id:'pn'}),
+    p.dias.map((d,di)=> h('div',{class:'card'}, h('label',{},'Nome do dia'), inp(d,'nome'), h('label',{},'Foco'), inp(d,'foco'),
+      d.exercicios.map((e,ei)=> h('div',{style:'border-top:1px solid var(--line);margin-top:12px;padding-top:8px'},
+        h('div',{class:'row'}, inp(e,'nome',{'aria-label':'Exercício'}), h('button',{class:'ghost',style:'flex:0 0 auto','aria-label':'Remover',onclick:()=>{d.exercicios.splice(ei,1);render();}},'✕')),
+        h('div',{class:'row',style:'margin-top:6px'}, h('div',{}, h('span',{class:'mute small'},'Séries'), inp(e,'series',{inputmode:'numeric',n:1})), h('div',{}, h('span',{class:'mute small'},'Reps'), inp(e,'reps')), h('div',{}, h('span',{class:'mute small'},'Descanso (s)'), inp(e,'descanso',{inputmode:'numeric',n:1}))))),
+      h('div',{class:'row',style:'margin-top:10px'}, h('button',{onclick:()=>{d.exercicios.push({nome:'Novo exercício',series:3,reps:'8-12',descanso:90,dica:''});render();}},'+ Exercício'), h('button',{class:'ghost',style:'color:var(--bad)',onclick:()=>{p.dias.splice(di,1);render();}},'Apagar dia')))),
+    h('button',{style:'width:100%',onclick:()=>{p.dias.push({nome:`Treino ${String.fromCharCode(65+p.dias.length)}`,foco:'',exercicios:[]});render();}},'+ Novo dia'),
+    h('div',{class:'row',style:'margin-top:14px'}, h('button',{class:'pri',onclick:()=>{ p.dias.forEach(d=>d.exercicios.forEach(e=>{ delete e.n; })); State.app.plan=p; Store.saveApp(State.app); State.editing=false; render(); }},'Salvar'), h('button',{onclick:()=>{State.editing=false;render();}},'Cancelar')));
+}
+function usePlan(plan, analysis){
+  const old = State.app;
+  State.app = { ...(old||{}), plan, analysis: analysis||null, goal: State.form.goal || plan.objetivo || old?.goal || '', prev: old?.plan ? {plan:old.plan, analysis:old.analysis||null, goal:old.goal||''} : null, updatedAt: Date.now() };
+  Store.saveApp(State.app); State.aiOut=null; State.tab='plano'; render();
+}
+
+// ---------- ficha IA ----------
+function aiBlock(a){
+  const sec = (t, arr) => arr?.length ? h('div',{}, h('h3',{style:'margin-top:12px'}, t), h('ul',{class:'clean'}, arr.map(x=>h('li',{}, x)))) : null;
+  return h('div',{}, a.resumo? h('p',{}, a.resumo):null, sec('O que está bom', a.pontos_fortes), sec('O que pode melhorar', a.problemas),
+    a.mudancas?.length ? h('div',{}, h('h3',{style:'margin-top:12px'},'Mudanças sugeridas'), h('ul',{class:'clean'}, a.mudancas.map(m=>h('li',{}, h('b',{}, m.o_que), m.por_que? ` — ${m.por_que}`:'')))) : null,
+    sec('Dicas', a.dicas));
+}
+function vFicha(){
+  const f = State.form; const has = State.files.length || f.ficha.trim();
+  return h('div',{}, h('h1',{},'Minha ficha'), h('p',{class:'mute'},'Mande a foto da sua ficha. O app lê e monta o treino igualzinho, com cronômetro e controle de carga.'),
+    !aiOn() ? h('div',{class:'banner'}, 'A leitura da foto ainda não está ligada aqui. ', h('button',{class:'ghost small',onclick:openSettings},'Ligar em Ajustes'), ' ou use o modelo pronto.') : null,
+    h('div',{class:'card'},
+      h('label',{for:'ff',class:'drop'}, h('span',{class:'num',style:'font-size:22px'}, State.files.length? `${State.files.length} foto(s) pronta(s)` : 'Enviar foto da ficha'), h('span',{class:'mute small'}, State.files.length? 'Toque para adicionar mais páginas' : 'Foto, print ou PDF — pode mandar várias páginas')),
+      h('input',{id:'ff',type:'file',multiple:true,class:'vh',accept:'image/*,application/pdf', onchange:onFiles}),
+      State.files.length ? h('div',{class:'thumbs'}, State.files.map((x,i)=> h('div',{}, x.url? h('img',{src:x.url,alt:`Página ${i+1} da ficha`}) : h('span',{}, x.label), h('button',{'aria-label':'Remover arquivo',onclick:()=>{State.files.splice(i,1);render();}},'✕')))) : null,
+      h('button',{class:'pri',style:'width:100%;margin-top:14px;min-height:54px;font-size:18px', disabled:!aiOn()||State.aiBusy||!has, onclick:runAI}, State.aiBusy?'Lendo a ficha…':'Ler ficha e montar treino'),
+      h('details',{style:'margin-top:10px'}, h('summary',{},'Não tenho foto: colar o texto'),
+        h('textarea',{id:'fx','aria-label':'Texto da ficha',placeholder:'Treino A: Supino reto 4x8, Crucifixo 3x12…', value:f.ficha, oninput:e=>{ const had=!!(State.files.length||f.ficha.trim()); f.ficha=e.target.value; if (had !== !!(State.files.length||f.ficha.trim())) render(); }}))),
+    State.aiBusy ? h('div',{class:'card'}, h('p',{}, 'Lendo sua ficha. Leva uns segundos.'), h('button',{class:'ghost',onclick:()=>State.ai?.abort()},'Parar')) : null,
+    State.aiOut?.error ? h('div',{class:'banner'}, State.aiOut.error) : null,
+    h('p',{class:'mute small'},'Depois de montada, confira na aba Treino. Se algo saiu errado, toque em Editar e ajuste.'),
+    h('div',{class:'card'}, h('h3',{},'Modelo pronto'), h('p',{class:'mute small'},'Hipertrofia 5 dias com Levantamento Terra.'), h('button',{onclick:()=>usePlan(clone(TEMPLATE),null)},'Usar modelo')));
+}
+function onFiles(ev){
+  const max = imgLimits?.maxCount || 5;
+  for (const file of ev.target.files){
+    if (State.files.length>=max){ toast(`Máximo de ${max} arquivos por análise.`); break; }
+    const isImg = file.type.startsWith('image/'); const okPdf = file.type==='application/pdf' && (Gem.on() || imgLimits?.mediaTypes?.includes('application/pdf'));
+    if (file.type==='application/pdf' && !okPdf){ toast('Este app ainda não consegue ler PDF direto: tire um print de cada página e envie como foto.'); continue; }
+    if (!isImg && !okPdf){ toast('Envie uma imagem (foto/print) da ficha.'); continue; }
+    State.files.push({file, url: isImg? URL.createObjectURL(file):null, label:file.name});
+  }
+  ev.target.value=''; render();
+}
+function sanitizePlan(p){
+  const s = v => String(v??'').slice(0,120);
+  const dias = (Array.isArray(p?.dias)?p.dias:[]).slice(0,7).map(d=>({ nome:s(d.nome)||'Treino', foco:s(d.foco), exercicios:(Array.isArray(d.exercicios)?d.exercicios:[]).slice(0,20).map(e=>({ nome:s(e.nome)||'Exercício', series: Math.min(10,Math.max(1,parseInt(e.series)||3)), reps:s(e.reps)||'10-12', descanso: Math.min(600,Math.max(15,parseInt(e.descanso)||90)), dica:s(e.obs ?? e.dica) })) })).filter(d=>d.exercicios.length);
+  if (!dias.length) throw new Error('sem dias');
+  return { nome: s(p.nome)||'Minha ficha', objetivo: s(p.objetivo), dias };
+}
+async function runAI(){
+  const f = State.form;
+  if (!State.files.length && !f.ficha.trim()){ toast('Envie a foto da ficha primeiro.'); return; }
+  const prompt = `Leia a ficha de treino que está nas imagens${f.ficha.trim()? ' e no texto abaixo' : ''} e transcreva para JSON exatamente como ela está.
+Regras:
+- Mesma divisão (Treino A, B, C… ou dias da semana), mesmos exercícios, na mesma ordem, com as séries e repetições escritas.
+- NÃO sugira mudanças, NÃO adicione nem remova exercícios, NÃO escreva dicas. Só corrija erros óbvios de digitação nos nomes.
+- "4x8-10" vira series 4 e reps "8-10"; "3x até a falha" vira reps "até a falha"; corrida ou exercício de tempo vira series 1 e reps com o tempo (ex.: "20 min").
+- Se faltar série ou repetição, use series 3 e reps "10-12".
+- Descanso em segundos: use o que a ficha disser; se não disser, 120 para exercício composto com até 8 repetições, 90 para os outros compostos e 60 para isolados e abdominais.
+- "obs" só quando a ficha tiver uma observação escrita para aquele exercício (ex.: drop-set, pegada fechada, bi-set); senão "".
+- "nome" da ficha: o título escrito nela ou "Minha ficha". "foco" do dia: os grupos musculares, se a ficha disser ou for óbvio.
+- Se não for uma ficha de treino ou estiver ilegível, responda {"erro":"motivo curto"}.
+${f.ficha.trim()? 'Texto da ficha:\n'+f.ficha.trim().slice(0,8000)+'\n' : ''}Responda SOMENTE com JSON neste formato:
+{"nome":"Minha ficha","dias":[{"nome":"Treino A","foco":"Peito e tríceps","exercicios":[{"nome":"Supino reto","series":4,"reps":"8-10","descanso":90,"obs":""}]}]}`;
+  State.ai = new AbortController(); State.aiBusy=true; State.aiOut=null; render();
+  try {
+    const data = await askAI(prompt, {json:true, signal:State.ai.signal, files: State.files.map(x=>x.file)});
+    if (data?.erro){ State.aiOut = {error: 'Não consegui ler a ficha: ' + String(data.erro).slice(0,200) + '. Tente uma foto mais nítida e reta.'}; return; }
+    const plan = sanitizePlan(data);
+    State.files = []; State.form.ficha = '';
+    usePlan(plan, null); toast('Ficha montada! Toque em Treinar no treino de hoje.');
+  } catch (e){
+    const c = e?.code; const m = e?.message==='sem dias' ? 'Não encontrei exercícios na foto. Tente uma foto mais nítida e reta.' : aiErr(e);
+    State.aiOut = m ? { error: m } : null;
+    if (c==='not_granted'||c==='sampling_disabled') sample=null;
+  } finally { State.aiBusy=false; State.ai=null; render(); }
+}
+
+// ---------- evolução ----------
+function vHist(){
+  const tr = State.sessions.filter(s=>s.type==='treino');
+  if (!tr.length) return h('div',{}, h('h1',{},'Evolução'), h('div',{class:'card'}, h('p',{class:'mute'},'Seus treinos aparecem aqui depois do primeiro check-in.')));
+  const t = today(); const month = tr.filter(s=>s.date.slice(0,7)===t.slice(0,7));
+  const avg = tr.slice(0,10).reduce((a,s)=>a+s.dur,0)/Math.min(10,tr.length);
+  const names = [...new Map(tr.flatMap(s=>s.ex.map(e=>[key(e.name), e.name]))).values()];
+  if (!State.exSel || !names.some(n=>key(n)===key(State.exSel))) State.exSel = names[0];
+  const pts = tr.slice().reverse().map(s=>{ const e = s.ex.find(x=>key(x.name)===key(State.exSel)); if(!e) return null; const w = Math.max(...e.sets.map(x=>num(x.w)||0)); return w? {d:s.date, w} : null; }).filter(Boolean);
+  const fig = h('div',{class:'fig'}); drawChart(fig, pts);
+  return h('div',{}, h('h1',{},'Evolução'),
+    h('div',{class:'stats',style:'margin:12px 0'}, h('div',{}, h('span',{class:'num'}, month.length), 'treinos no mês'), h('div',{}, h('span',{class:'num'}, tr.length), 'no total'), h('div',{}, h('span',{class:'num'}, fmt(avg)), 'tempo médio')),
+    h('div',{class:'card'}, h('label',{for:'es',style:'margin-top:0'},'Carga máxima por treino'), h('select',{id:'es',onchange:e=>{State.exSel=e.target.value;render();}}, names.map(n=>h('option',{value:n,selected:n===State.exSel},n))), fig,
+      pts.length<2 ? h('p',{class:'mute small'},'Faça pelo menos 2 treinos com esse exercício para ver a linha.') : null),
+    aiOn() ? h('div',{class:'card'}, h('h3',{},'Dicas sobre sua evolução'), State.advice? h('p',{style:'white-space:pre-line'}, State.advice) : h('p',{class:'mute small'},'A IA olha seus últimos treinos e diz o que ajustar.'), h('button',{onclick:askAdvice, disabled:State.aiBusy}, State.aiBusy?'Pensando…':'Pedir dicas')) : null,
+    h('h2',{style:'margin-top:18px'},'Histórico'),
+    tr.slice(0,60).map(s=> h('details',{class:'card'}, h('summary',{}, h('span',{style:'flex:1'}, `${new Date(s.start).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'})} • ${s.dayName}`), h('span',{class:'tag'}, fmt(s.dur))),
+      s.ex.map(e=> h('div',{class:'ex-row small'}, h('span',{}, e.name), h('span',{class:'mute'}, e.sets.map(x=>`${x.w||0}×${x.r||0}`).join('  ')))),
+      h('button',{class:'ghost small',style:'color:var(--bad);margin-top:8px',onclick:()=>{ State.sessions=State.sessions.filter(x=>x!==s); Store.delSession(s.id, s.date); render(); }},'Apagar este treino'))),
+    storeNote());
+}
+function drawChart(fig, pts){
+  const NS='http://www.w3.org/2000/svg';
+  const draw = ()=>{
+    const W = fig.clientWidth||320, H = fig.clientHeight||200; const svg = document.createElementNS(NS,'svg'); svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.setAttribute('role','img'); svg.setAttribute('aria-label','Gráfico de carga máxima');
+    if (pts.length){
+      const ws = pts.map(p=>p.w), lo=Math.min(...ws), hi=Math.max(...ws), span=(hi-lo)||1, L=36, R=12, T=16, B=24;
+      const X = i => L + (pts.length===1? (W-L-R)/2 : i*(W-L-R)/(pts.length-1)), Y = w => T + (H-T-B)*(1-(w-lo)/span);
+      const mk=(tag,a,txt)=>{ const e=document.createElementNS(NS,tag); for(const k in a) e.setAttribute(k,a[k]); if(txt!=null) e.textContent=txt; svg.append(e); return e; };
+      [lo,hi].forEach(v=> mk('text',{x:4,y:Y(v)+4,'font-size':12,fill:'currentColor',opacity:.7}, `${v}kg`));
+      mk('polyline',{points:pts.map((p,i)=>`${X(i)},${Y(p.w)}`).join(' '),fill:'none',stroke:'#ff7a1a','stroke-width':3,'stroke-linejoin':'round'});
+      pts.forEach((p,i)=> mk('circle',{cx:X(i),cy:Y(p.w),r:4,fill:'#ff7a1a'}));
+      mk('text',{x:L,y:H-4,'font-size':12,fill:'currentColor',opacity:.7}, pts[0].d.slice(5).split('-').reverse().join('/'));
+      mk('text',{x:W-R,y:H-4,'font-size':12,fill:'currentColor',opacity:.7,'text-anchor':'end'}, pts[pts.length-1].d.slice(5).split('-').reverse().join('/'));
+    }
+    fig.replaceChildren(svg);
+  };
+  const ro = new ResizeObserver(draw); ro.observe(fig); requestAnimationFrame(draw);
+}
+async function askAdvice(){
+  const tr = State.sessions.filter(s=>s.type==='treino').slice(0,15);
+  const resumo = tr.map(s=>`${s.date} ${s.dayName} (${Math.round(s.dur/60)} min): `+s.ex.map(e=>`${e.name} ${e.sets.map(x=>`${x.w||0}kg×${x.r||0}`).join(',')}`).join('; ')).join('\n');
+  const desc = State.sessions.filter(s=>s.type==='descanso').slice(0,10).map(s=>s.date).join(', ');
+  State.aiBusy=true; render();
+  try {
+    const text = await askAI(`Você é um personal trainer baseado em evidências. Objetivo da pessoa: ${State.app?.goal||'não informado'}. Ficha: ${State.app?.plan?.nome||''}.
+Últimos treinos (mais recente primeiro):\n${resumo.slice(0,12000)}\nDias de descanso registrados: ${desc||'nenhum'}.
+Em português do Brasil e em até 8 linhas curtas, diga: o que está evoluindo, onde a carga travou e o que fazer, se a frequência está boa, e 2 ajustes práticos para a próxima semana. Sem markdown, use "• " no início de cada linha.`);
+    State.advice = text;
+  } catch (e){ const m = aiErr(e); if (m) toast(m); }
+  finally { State.aiBusy=false; render(); }
+}
+
+// ---------- início ----------
+document.querySelectorAll('nav.tabs button').forEach(b=> b.addEventListener('click', ()=>{ State.tab=b.dataset.tab; State.openAnalysis=false; if (State.live) State.live.open=false; render(); window.scrollTo(0,0); }));
+function saveGem(){ if (Store.mode==='firebase' && FB.user) fbSave(FB.m.setDoc(Store.fbUser(), {gem:Gem.cfg||null}, {merge:true})); }
+async function loadData(){
+  let timedOut = false;
+  const tm = setTimeout(()=>{ timedOut=true; State.loading=false; State.warn='Ainda não consegui carregar seus dados. Eles aparecem assim que a conexão responder.'; render(); }, 10000);
+  try {
+    if (Store.mode==='firebase'){
+      const uid = FB.user.uid, lsUid = LS.get('uid');
+      const local = { app: LS.get('app'), sessions: LS.get('sessions')||[] };
+      if (lsUid && lsUid!==uid){ LS.set('app',null); LS.set('sessions',[]); LS.set('live',null); local.app=null; local.sessions=[]; }
+      const d = await Store.load(); clearTimeout(tm);
+      State.app = d.app; State.sessions = d.sessions; State.live = d.live;
+      if (d.gem){ Gem.cfg = d.gem; LS.set('gem', d.gem); }
+      if (!lsUid && (local.app || local.sessions.length)){
+        let n = 0;
+        if (local.app && !State.app){ State.app = local.app; Store.saveApp(State.app); }
+        for (const x of local.sessions) if (!State.sessions.some(y=>y.id===x.id)){ Store.saveSession(x); State.sessions.push(x); n++; }
+        if (n) toast(`${n} treino(s) deste aparelho foram enviados para sua conta.`);
+      }
+      LS.set('uid', uid); LS.set('app', State.app); LS.set('sessions', State.sessions);
+    } else {
+      const d = await Store.load(); clearTimeout(tm);
+      State.app = d.app; State.sessions = d.sessions||[]; State.live = d.live;
+    }
+    State.sessions.sort((a,b)=>b.start-a.start);
+    if (State.live) State.live.open=false;
+    if (timedOut) State.warn='';
+  } catch (e){ clearTimeout(tm); const wasFb = Store.mode==='firebase'; Store.mode='local'; const d = await Store.load(); State.app=d.app; State.sessions=d.sessions||[]; State.live=d.live; State.warn = wasFb ? 'Não consegui acessar sua conta agora: mostrando os dados deste aparelho.' : 'Não consegui acessar a nuvem: usando os dados deste aparelho.'; }
+  State.loading=false; render();
+}
+render();
+(async ()=>{
+  await Store.init();
+  try { sample = window.claude?.use ? await claude.use('sample') : null; if (sample) imgLimits = (await sample.limits().catch(()=>null))?.images || null; } catch { sample=null; }
+  if (Store.mode==='firebase'){
+    try { await FB.m.getRedirectResult(FB.auth); } catch (e){ State.loginErr = authErr(e); }
+    FB.m.onAuthStateChanged(FB.auth, async u=>{
+      FB.user = u;
+      if (!u){ Store.mode='firebase'; State.needLogin=true; State.loading=false; State.app=null; State.sessions=[]; State.live=null; render(); return; }
+      State.needLogin=false; State.loading=true; render(); await loadData();
+    });
+    return;
+  }
+  await loadData();
+})();
+}
+</script>
+</body>
+</html>
