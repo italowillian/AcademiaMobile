@@ -264,14 +264,33 @@ const Gem = {
   b64(file){ return new Promise((ok,no)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(file); }); },
   parse(t){ try { return JSON.parse(t); } catch {} const m = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) try { return JSON.parse(m[1]); } catch {} const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a>=0 && b>a) return JSON.parse(t.slice(a,b+1)); throw new Error('json'); },
   async ask(prompt, files, json, signal){
+    const wait = ms => new Promise((ok, no)=>{ const t = setTimeout(ok, ms); signal?.addEventListener('abort', ()=>{ clearTimeout(t); no(Object.assign(new Error('cancelado'),{name:'AbortError'})); }, {once:true}); });
+    const busy = e => [500,502,503,504].includes(e?.status) || /high demand|overloaded|unavailable|try again/i.test(e?.message||'');
+    let lastErr;
+    for (let i=0; i<3; i++){
+      try { return await this.askOnce(prompt, files, json, signal); }
+      catch (e){ lastErr = e; if (!busy(e)) throw e; State.aiNote = `Servidor do Gemini ocupado. Tentando de novo (${i+1}/3)…`; render(); await wait(2500*(i+1)); }
+    }
+    try {
+      const list = await this.models(this.cfg.key); const cur = this.cfg.model;
+      const alts = list.filter(n=>n!==cur && /gemini/.test(n) && /flash/.test(n) && !/(image|tts|audio|live|embedding)/.test(n));
+      for (const m of alts.slice(0,4)){
+        State.aiNote = `Modelo ocupado. Tentando com ${m}…`; render();
+        try { const r = await this.askOnce(prompt, files, json, signal, m); return r; }
+        catch (e){ lastErr = e; if (!busy(e) && e?.status!==404) throw e; }
+      }
+    } catch (e){ if (e?.name==='AbortError') throw e; }
+    throw lastErr;
+  },
+  async askOnce(prompt, files, json, signal, modelOverride){
     const parts = [{text:prompt}];
     for (const f of files||[]) parts.push({inline_data:{mime_type:f.type, data: await this.b64(f)}});
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.cfg.model||'gemini-3.8-flash')}:generateContent`, {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelOverride||this.cfg.model||'gemini-3.8-flash')}:generateContent`, {
       method:'POST', signal, headers:{'Content-Type':'application/json','x-goog-api-key':this.cfg.key},
       body: JSON.stringify({contents:[{role:'user', parts}], generationConfig: json? {responseMimeType:'application/json'} : {}})});
     if (!r.ok){
       let m=''; try { m = (await r.json()).error?.message||''; } catch {}
-      if (r.status===404 && !this._retried){ this._retried = true; try { const nm = await this.check(this.cfg.key, ''); if (nm && nm!==this.cfg.model){ this.cfg = {...this.cfg, model:nm}; LS.set('gem', this.cfg); saveGem(); return await this.ask(prompt, files, json, signal); } } finally { this._retried = false; } }
+      if (r.status===404 && !this._retried){ this._retried = true; try { const nm = await this.check(this.cfg.key, ''); if (nm && nm!==this.cfg.model){ this.cfg = {...this.cfg, model:nm}; LS.set('gem', this.cfg); saveGem(); return await this.askOnce(prompt, files, json, signal); } } finally { this._retried = false; } }
       const e = new Error(m); e.status = r.status; throw e;
     }
     const d = await r.json(); const t = (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
@@ -292,6 +311,7 @@ function aiErr(e){
   if (c==='image_rejected') return 'Não consegui ler esse arquivo. Tente outra foto, mais nítida.';
   if (e?.status===400 || e?.status===401 || e?.status===403) return 'A chave do Gemini foi recusada. Em Ajustes, cole a chave de novo e toque em Testar e salvar. Detalhe: ' + (e.message||e.status);
   if (e?.status===404) return 'Modelo da IA não encontrado. Em Ajustes, toque em Testar e salvar para o app escolher um sozinho. Detalhe: ' + (e.message||'');
+  if ([500,502,503,504].includes(e?.status) || /high demand|overloaded/i.test(e?.message||'')) return 'Os servidores do Gemini estão sobrecarregados agora (já tentei de novo e com outros modelos). Espere alguns minutos e toque em Ler ficha outra vez.';
   if (e instanceof TypeError) return 'Sem conexão com o Gemini (internet ou bloqueio do navegador). Detalhe: ' + e.message;
   return 'Não consegui falar com a IA agora. Detalhe: ' + (e?.message || e?.code || 'erro desconhecido');
 }
@@ -702,7 +722,7 @@ function vFicha(){
       !aiOn() && has ? h('p',{class:'mute small'},'Falta ligar a leitura de fotos: o botão acima te leva para Ajustes.') : null,
       h('details',{style:'margin-top:10px'}, h('summary',{},'Não tenho foto: colar o texto'),
         h('textarea',{id:'fx','aria-label':'Texto da ficha',placeholder:'Treino A: Supino reto 4x8, Crucifixo 3x12…', value:f.ficha, oninput:e=>{ const had=!!(State.files.length||f.ficha.trim()); f.ficha=e.target.value; if (had !== !!(State.files.length||f.ficha.trim())) render(); }}))),
-    State.aiBusy ? h('div',{class:'card'}, h('p',{}, 'Lendo sua ficha. Leva uns segundos.'), h('button',{class:'ghost',onclick:()=>State.ai?.abort()},'Parar')) : null,
+    State.aiBusy ? h('div',{class:'card'}, h('p',{}, State.aiNote || 'Lendo sua ficha. Leva uns segundos.'), h('button',{class:'ghost',onclick:()=>State.ai?.abort()},'Parar')) : null,
     State.aiOut?.error ? h('div',{class:'banner'}, State.aiOut.error) : null,
     h('p',{class:'mute small'},'Depois de montada, confira na aba Treino. Se algo saiu errado, toque em Editar e ajuste.'),
     h('div',{class:'card'}, h('h3',{},'Modelo pronto'), h('p',{class:'mute small'},'Hipertrofia 5 dias com Levantamento Terra.'), h('button',{onclick:()=>usePlan(clone(TEMPLATE),null)},'Usar modelo')));
@@ -760,7 +780,7 @@ Regras:
 - Se não for uma ficha de treino ou estiver ilegível, responda {"erro":"motivo curto"}.
 ${f.ficha.trim()? 'Texto da ficha:\n'+f.ficha.trim().slice(0,8000)+'\n' : ''}Responda SOMENTE com JSON neste formato:
 {"nome":"Minha ficha","dias":[{"nome":"Treino A","foco":"Peito e tríceps","exercicios":[{"nome":"Supino reto","series":4,"reps":"8-10","descanso":90,"obs":""}]}]}`;
-  State.ai = new AbortController(); State.aiBusy=true; State.aiOut=null; render();
+  State.ai = new AbortController(); State.aiBusy=true; State.aiOut=null; State.aiNote=''; render();
   try {
     const data = await askAI(prompt, {json:true, signal:State.ai.signal, files: State.files.map(x=>x.file)});
     if (data?.erro){ State.aiOut = {error: 'Não consegui ler a ficha: ' + String(data.erro).slice(0,200) + '. Tente uma foto mais nítida e reta.'}; return; }
