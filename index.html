@@ -379,6 +379,16 @@ function storeNote(){
 function gearIcon(){ const NS='http://www.w3.org/2000/svg'; const s=document.createElementNS(NS,'svg'); s.setAttribute('viewBox','0 0 24 24'); s.setAttribute('width','20'); s.setAttribute('height','20'); s.setAttribute('aria-hidden','true'); s.setAttribute('style','vertical-align:-4px'); const c=document.createElementNS(NS,'circle'); c.setAttribute('cx','12'); c.setAttribute('cy','12'); c.setAttribute('r','3.5'); const p=document.createElementNS(NS,'path'); p.setAttribute('d','M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1'); for (const e of [c,p]){ e.setAttribute('fill','none'); e.setAttribute('stroke','currentColor'); e.setAttribute('stroke-width','2'); e.setAttribute('stroke-linecap','round'); s.append(e); } return s; }
 
 // ---------- ajustes ----------
+function keyHelp(){
+  return h('details',{class:'card',style:'margin:10px 0'}, h('summary',{},'Como criar sua chave grátis (2 minutos)'),
+    h('ol',{style:'padding-left:20px;margin:8px 0;line-height:1.6'},
+      h('li',{}, 'Abra o site do Google AI Studio: ', h('a',{href:'https://aistudio.google.com/apikey',target:'_blank',rel:'noopener'},'aistudio.google.com/apikey'), '.'),
+      h('li',{}, 'Entre com sua conta Google e, se for a primeira vez, aceite os termos.'),
+      h('li',{}, 'Toque em ', h('b',{},'Criar chave de API'), ' (Create API key). Se pedir projeto, deixe o Google criar um.'),
+      h('li',{}, 'Na lista, toque no ícone de ', h('b',{},'copiar'), ' ao lado da chave nova.'),
+      h('li',{}, 'Volte aqui, cole no campo abaixo e toque em ', h('b',{},'Testar e salvar'), '.')),
+    h('p',{class:'mute small',style:'margin:0'},'Não precisa de cartão: o plano gratuito sobra para ler fichas. Não mande sua chave para ninguém e não coloque ela em arquivos do GitHub.'));
+}
 function backupText(){ return JSON.stringify({v:1, exportedAt:new Date().toISOString(), app:State.app, sessions:State.sessions}); }
 function exportFile(){ try { const url = URL.createObjectURL(new Blob([backupText()],{type:'application/json'})); const a = h('a',{href:url, download:`meu-treino-backup-${today()}.json`}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 5000); } catch { toast('Não consegui baixar aqui: use Copiar backup.'); } }
 function importText(txt){
@@ -405,7 +415,8 @@ function openSettings(startMsg){
           h('button',{class:'ghost',style:'color:var(--bad)',onclick:async()=>{ closeModal(); await FB.m.signOut(FB.auth); }},'Sair da conta'))
       : h('p',{class:'mute small'}, window.claude ? 'Você está na versão de teste dentro do Claude: os dados ficam só neste navegador. Para login com Google e leitura de fotos, use o site italowillian.github.io/AcademiaMobile' : 'Login não configurado: falta o arquivo firebase-config.js preenchido no GitHub. Sem ele, os treinos ficam só neste aparelho.')),
     (sample || window.claude) ? null : sec('IA (Gemini)',
-      h('p',{class:'mute small'},'Para ler a foto (ou PDF) da ficha. Crie sua chave grátis em aistudio.google.com/apikey. Ela fica salva na sua conta e vale em todos os seus aparelhos.'),
+      h('p',{class:'mute small'},'Serve para o app ler a foto (ou PDF) da sua ficha. É grátis e cada pessoa usa a própria chave: ela fica salva só na sua conta e vale em todos os seus aparelhos.'),
+      keyHelp(),
       h('label',{for:'gk'},'Chave da API do Gemini'), h('input',{id:'gk',type:'password',autocomplete:'off',value:gm.key,oninput:e=>gm.key=e.target.value.trim()}),
       h('label',{for:'gmo'},'Modelo'),
       h('select',{id:'gmo',onchange:e=>gm.model=e.target.value},
@@ -733,7 +744,7 @@ function vFicha(){
       State.files.length ? h('div',{}, h('p',{class:'small',style:'margin:12px 0 0'}, h('b',{}, `${State.files.length} página(s) pronta(s)`), ' — para mais páginas, toque em Galeria de novo.'),
         h('div',{class:'thumbs'}, State.files.map((x,i)=> h('div',{}, x.url? h('img',{src:x.url,alt:`Página ${i+1} da ficha`}) : h('span',{}, x.label), h('button',{'aria-label':'Remover arquivo',onclick:()=>{State.files.splice(i,1);render();}},'✕'))))) : null,
       h('button',{class:'pri',style:'width:100%;margin-top:14px;min-height:56px;font-size:18px', disabled:State.aiBusy||State.filesBusy||!has, onclick:()=>{ if (!aiOn()){ if (window.claude){ toast('Dentro do Claude a leitura de fotos não está disponível. Abra italowillian.github.io/AcademiaMobile'); return; } openSettings('Para ler a foto, cole aqui sua chave grátis do Gemini (seção IA) e toque em Testar e salvar. Depois volte e toque em Ler ficha.'); return; } runAI(); }}, State.aiBusy?'Lendo a ficha…': has ? 'Ler ficha e montar treino' : 'Escolha a foto acima'),
-      !aiOn() && has ? h('p',{class:'mute small'},'Falta ligar a leitura de fotos: o botão acima te leva para Ajustes.') : null,
+      !aiOn() && !window.claude ? h('p',{class:'mute small'},'Para ler fotos, cada pessoa precisa de uma chave grátis do Gemini. Crie em ', h('a',{href:'https://aistudio.google.com/apikey',target:'_blank',rel:'noopener'},'aistudio.google.com/apikey'), ' e cole em ', h('button',{class:'ghost small',style:'min-height:36px;padding:2px 10px',onclick:openSettings},'Ajustes'), '.') : null,
       h('details',{style:'margin-top:10px'}, h('summary',{},'Não tenho foto: colar o texto'),
         h('textarea',{id:'fx','aria-label':'Texto da ficha',placeholder:'Treino A: Supino reto 4x8, Crucifixo 3x12…', value:f.ficha, oninput:e=>{ const had=!!(State.files.length||f.ficha.trim()); f.ficha=e.target.value; if (had !== !!(State.files.length||f.ficha.trim())) render(); }}))),
     State.aiBusy ? h('div',{class:'card'}, h('p',{}, State.aiNote || 'Lendo sua ficha. Leva uns segundos.'), h('button',{class:'ghost',onclick:()=>State.ai?.abort()},'Parar')) : null,
