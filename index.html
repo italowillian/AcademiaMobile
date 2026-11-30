@@ -242,8 +242,14 @@ function vLogin(){
 
 // ---------- IA própria: Gemini (quando hospedado fora do Claude) ----------
 const Gem = {
-  cfg: LS.get('gem'),
+  cfg: (g => g && g.model==='gemini-3.8-flash' ? {...g, model:''} : g)(LS.get('gem')),
   on(){ return !sample && !!this.cfg?.key; },
+  auto:null, list:null,
+  async resolve(){
+    if (this.cfg?.model) return this.cfg.model;
+    if (this.auto) return this.auto;
+    this.list = await this.models(this.cfg.key); this.auto = this.pick(this.list); return this.auto;
+  },
   async models(key){
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:{'x-goog-api-key':key}});
     if (!r.ok){ let m=''; try { m = (await r.json()).error?.message||''; } catch {} const e = new Error(m||('HTTP '+r.status)); e.status = r.status; throw e; }
@@ -272,11 +278,11 @@ const Gem = {
       catch (e){ lastErr = e; if (!busy(e)) throw e; State.aiNote = `Servidor do Gemini ocupado. Tentando de novo (${i+1}/3)…`; render(); await wait(2500*(i+1)); }
     }
     try {
-      const list = await this.models(this.cfg.key); const cur = this.cfg.model;
+      const list = this.list || await this.models(this.cfg.key); this.list = list; const cur = await this.resolve();
       const alts = list.filter(n=>n!==cur && /gemini/.test(n) && /flash/.test(n) && !/(image|tts|audio|live|embedding)/.test(n));
       for (const m of alts.slice(0,4)){
         State.aiNote = `Modelo ocupado. Tentando com ${m}…`; render();
-        try { const r = await this.askOnce(prompt, files, json, signal, m); return r; }
+        try { const r = await this.askOnce(prompt, files, json, signal, m); if (!this.cfg.model) this.auto = m; return r; }
         catch (e){ lastErr = e; if (!busy(e) && e?.status!==404) throw e; }
       }
     } catch (e){ if (e?.name==='AbortError') throw e; }
@@ -285,12 +291,13 @@ const Gem = {
   async askOnce(prompt, files, json, signal, modelOverride){
     const parts = [{text:prompt}];
     for (const f of files||[]) parts.push({inline_data:{mime_type:f.type, data: await this.b64(f)}});
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelOverride||this.cfg.model||'gemini-3.8-flash')}:generateContent`, {
+    const model = modelOverride || await this.resolve();
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method:'POST', signal, headers:{'Content-Type':'application/json','x-goog-api-key':this.cfg.key},
       body: JSON.stringify({contents:[{role:'user', parts}], generationConfig: json? {responseMimeType:'application/json'} : {}})});
     if (!r.ok){
       let m=''; try { m = (await r.json()).error?.message||''; } catch {}
-      if (r.status===404 && !this._retried){ this._retried = true; try { const nm = await this.check(this.cfg.key, ''); if (nm && nm!==this.cfg.model){ this.cfg = {...this.cfg, model:nm}; LS.set('gem', this.cfg); saveGem(); return await this.askOnce(prompt, files, json, signal); } } finally { this._retried = false; } }
+      if (r.status===404 && !this._retried){ this._retried = true; try { this.auto = null; this.list = null; if (this.cfg.model){ this.cfg = {...this.cfg, model:''}; LS.set('gem', this.cfg); saveGem(); } const nm = await this.resolve(); if (nm && nm!==model) return await this.askOnce(prompt, files, json, signal);  } finally { this._retried = false; } }
       const e = new Error(m); e.status = r.status; throw e;
     }
     const d = await r.json(); const t = (d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
@@ -383,7 +390,7 @@ function importText(txt){
   return n;
 }
 function openSettings(startMsg){
-  const gm = {key:Gem.cfg?.key||'', model:Gem.cfg?.model||'gemini-3.8-flash'};
+  const gm = {key:Gem.cfg?.key||'', model:Gem.cfg?.model||''};
   let msg = typeof startMsg==='string' ? startMsg : '', busy = false, paste = '';
   const sec = (title, ...kids) => h('div',{style:'border-top:1px solid var(--line);padding-top:14px;margin-top:14px'}, h('h3',{}, title), ...kids);
   const draw = () => modal(h('div',{},
@@ -400,14 +407,21 @@ function openSettings(startMsg){
     sample ? null : sec('IA (Gemini)',
       h('p',{class:'mute small'},'Para ler a foto (ou PDF) da ficha. Crie sua chave grátis em aistudio.google.com/apikey. Ela fica salva na sua conta e vale em todos os seus aparelhos.'),
       h('label',{for:'gk'},'Chave da API do Gemini'), h('input',{id:'gk',type:'password',autocomplete:'off',value:gm.key,oninput:e=>gm.key=e.target.value.trim()}),
-      h('label',{for:'gmo'},'Modelo'), h('input',{id:'gmo',value:gm.model,oninput:e=>gm.model=e.target.value.trim()}),
+      h('label',{for:'gmo'},'Modelo'),
+      h('select',{id:'gmo',onchange:e=>gm.model=e.target.value},
+        h('option',{value:'',selected:!gm.model}, `Automático (recomendado)${Gem.auto? ' — agora: '+Gem.auto : ''}`),
+        [...new Set([...(Gem.list||[]).filter(n=>/gemini/.test(n) && !/(image|tts|audio|live|embedding)/.test(n)), ...(gm.model? [gm.model] : [])])].map(n=>h('option',{value:n,selected:gm.model===n}, n))),
+      h('p',{class:'mute small',style:'margin:6px 0 0'},'No automático, o app escolhe o melhor modelo Flash e troca sozinho se ele estiver ocupado.'),
       h('div',{class:'row',style:'margin-top:12px'}, h('button',{class:'pri',disabled:busy,onclick:async()=>{
           gm.key = gm.key.replace(/\s+/g,'');
           if (!gm.key){ Gem.cfg=null; LS.set('gem',null); saveGem(); msg='Leitura de fotos desligada.'; render(); draw(); return; }
           busy=true; msg='Testando a chave…'; draw();
-          try { const model = await Gem.check(gm.key, gm.model);
-            Gem.cfg = {key:gm.key, model}; gm.model = model; LS.set('gem', Gem.cfg); saveGem();
-            msg = `Chave funcionando! Modelo escolhido: ${model}. Já pode ler a ficha.`;
+          try { const list = await Gem.models(gm.key);
+            if (!list.length) throw Object.assign(new Error('a chave funciona, mas nenhum modelo Gemini está liberado para ela'), {status:0});
+            if (gm.model && !list.includes(gm.model)) gm.model = '';
+            Gem.list = list; Gem.auto = Gem.pick(list);
+            Gem.cfg = {key:gm.key, model:gm.model}; LS.set('gem', Gem.cfg); saveGem();
+            msg = gm.model ? `Chave funcionando! Modelo fixo: ${gm.model}. Já pode ler a ficha.` : `Chave funcionando! Modelo automático (agora: ${Gem.auto}). Já pode ler a ficha.`;
           } catch (e){ msg = e?.status===400||e?.status===401||e?.status===403 ? 'O Google recusou essa chave: ' + (e.message||e.status) + '. Confira se copiou inteira ou crie outra.' : e instanceof TypeError ? 'Não consegui falar com o Google agora (internet?). Detalhe: ' + e.message : 'Erro ao testar: ' + (e?.message||e); }
           busy=false; render(); draw(); }}, busy?'Testando…':'Testar e salvar'),
         Gem.cfg ? h('button',{class:'ghost',onclick:()=>{ Gem.cfg=null; LS.set('gem',null); saveGem(); gm.key=''; msg='Chave removida.'; render(); draw(); }},'Remover chave') : null)),
@@ -862,7 +876,7 @@ async function loadData(){
       if (lsUid && lsUid!==uid){ LS.set('app',null); LS.set('sessions',[]); LS.set('live',null); local.app=null; local.sessions=[]; }
       const d = await Store.load(); clearTimeout(tm);
       State.app = d.app; State.sessions = d.sessions; State.live = d.live;
-      if (d.gem){ Gem.cfg = d.gem; LS.set('gem', d.gem); }
+      if (d.gem){ Gem.cfg = d.gem.model==='gemini-3.8-flash' ? {...d.gem, model:''} : d.gem; LS.set('gem', Gem.cfg); }
       if (!lsUid && (local.app || local.sessions.length)){
         let n = 0;
         if (local.app && !State.app){ State.app = local.app; Store.saveApp(State.app); }
