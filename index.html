@@ -403,8 +403,8 @@ function openSettings(startMsg){
       Store.mode==='cloud' ? h('p',{},'Seus treinos ficam salvos na sua conta do Claude, automaticamente.')
       : Store.mode==='firebase' ? h('div',{}, h('p',{}, 'Conectado como ', h('b',{}, FB.user?.displayName || ''), ' ', h('span',{class:'mute'}, FB.user?.email||'')), h('p',{class:'mute small'},'Tudo é salvo na sua conta e aparece em qualquer aparelho onde você entrar.'),
           h('button',{class:'ghost',style:'color:var(--bad)',onclick:async()=>{ closeModal(); await FB.m.signOut(FB.auth); }},'Sair da conta'))
-      : h('p',{class:'mute small'},'Login não configurado: os treinos ficam só neste aparelho. Use o Backup abaixo para não perder nada.')),
-    sample ? null : sec('IA (Gemini)',
+      : h('p',{class:'mute small'}, window.claude ? 'Você está na versão de teste dentro do Claude: os dados ficam só neste navegador. Para login com Google e leitura de fotos, use o site italowillian.github.io/AcademiaMobile' : 'Login não configurado: falta o arquivo firebase-config.js preenchido no GitHub. Sem ele, os treinos ficam só neste aparelho.')),
+    (sample || window.claude) ? null : sec('IA (Gemini)',
       h('p',{class:'mute small'},'Para ler a foto (ou PDF) da ficha. Crie sua chave grátis em aistudio.google.com/apikey. Ela fica salva na sua conta e vale em todos os seus aparelhos.'),
       h('label',{for:'gk'},'Chave da API do Gemini'), h('input',{id:'gk',type:'password',autocomplete:'off',value:gm.key,oninput:e=>gm.key=e.target.value.trim()}),
       h('label',{for:'gmo'},'Modelo'),
@@ -422,7 +422,7 @@ function openSettings(startMsg){
             Gem.list = list; Gem.auto = Gem.pick(list);
             Gem.cfg = {key:gm.key, model:gm.model}; LS.set('gem', Gem.cfg); saveGem();
             msg = gm.model ? `Chave funcionando! Modelo fixo: ${gm.model}. Já pode ler a ficha.` : `Chave funcionando! Modelo automático (agora: ${Gem.auto}). Já pode ler a ficha.`;
-          } catch (e){ msg = e?.status===400||e?.status===401||e?.status===403 ? 'O Google recusou essa chave: ' + (e.message||e.status) + '. Confira se copiou inteira ou crie outra.' : e instanceof TypeError ? 'Não consegui falar com o Google agora (internet?). Detalhe: ' + e.message : 'Erro ao testar: ' + (e?.message||e); }
+          } catch (e){ msg = e?.status===400||e?.status===401||e?.status===403 ? 'O Google recusou essa chave: ' + (e.message||e.status) + '. Confira se copiou inteira ou crie outra.' : (e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(e?.message||'')) ? (window.claude ? 'Dentro do Claude o app não consegue acessar o Gemini. Abra pelo site: italowillian.github.io/AcademiaMobile' : 'Não consegui falar com o Google agora. Confira a internet e tente de novo. Detalhe: ' + e.message) : 'Erro ao testar: ' + (e?.message||e); }
           busy=false; render(); draw(); }}, busy?'Testando…':'Testar e salvar'),
         Gem.cfg ? h('button',{class:'ghost',onclick:()=>{ Gem.cfg=null; LS.set('gem',null); saveGem(); gm.key=''; msg='Chave removida.'; render(); draw(); }},'Remover chave') : null)),
     sec('Backup',
@@ -732,7 +732,7 @@ function vFicha(){
       State.filesBusy ? h('p',{class:'mute small',role:'status'},'Preparando a foto…') : null,
       State.files.length ? h('div',{}, h('p',{class:'small',style:'margin:12px 0 0'}, h('b',{}, `${State.files.length} página(s) pronta(s)`), ' — para mais páginas, toque em Galeria de novo.'),
         h('div',{class:'thumbs'}, State.files.map((x,i)=> h('div',{}, x.url? h('img',{src:x.url,alt:`Página ${i+1} da ficha`}) : h('span',{}, x.label), h('button',{'aria-label':'Remover arquivo',onclick:()=>{State.files.splice(i,1);render();}},'✕'))))) : null,
-      h('button',{class:'pri',style:'width:100%;margin-top:14px;min-height:56px;font-size:18px', disabled:State.aiBusy||State.filesBusy||!has, onclick:()=>{ if (!aiOn()){ openSettings('Para ler a foto, cole aqui sua chave grátis do Gemini (seção IA) e toque em Salvar IA. Depois volte e toque em Ler ficha.'); return; } runAI(); }}, State.aiBusy?'Lendo a ficha…': has ? 'Ler ficha e montar treino' : 'Escolha a foto acima'),
+      h('button',{class:'pri',style:'width:100%;margin-top:14px;min-height:56px;font-size:18px', disabled:State.aiBusy||State.filesBusy||!has, onclick:()=>{ if (!aiOn()){ if (window.claude){ toast('Dentro do Claude a leitura de fotos não está disponível. Abra italowillian.github.io/AcademiaMobile'); return; } openSettings('Para ler a foto, cole aqui sua chave grátis do Gemini (seção IA) e toque em Testar e salvar. Depois volte e toque em Ler ficha.'); return; } runAI(); }}, State.aiBusy?'Lendo a ficha…': has ? 'Ler ficha e montar treino' : 'Escolha a foto acima'),
       !aiOn() && has ? h('p',{class:'mute small'},'Falta ligar a leitura de fotos: o botão acima te leva para Ajustes.') : null,
       h('details',{style:'margin-top:10px'}, h('summary',{},'Não tenho foto: colar o texto'),
         h('textarea',{id:'fx','aria-label':'Texto da ficha',placeholder:'Treino A: Supino reto 4x8, Crucifixo 3x12…', value:f.ficha, oninput:e=>{ const had=!!(State.files.length||f.ficha.trim()); f.ficha=e.target.value; if (had !== !!(State.files.length||f.ficha.trim())) render(); }}))),
