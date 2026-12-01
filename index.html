@@ -139,6 +139,17 @@ button.day{border:0;min-height:0;padding:8px 0;font:inherit;font-size:13px;color
 .rir button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
 .tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.tools button{min-height:38px;padding:4px 12px;font-size:14px}
 .ss{border-left:4px solid #3b82f6}
+.meal-head{display:flex;gap:12px;align-items:center}
+.micon{flex:0 0 auto;width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center}
+.micon svg{width:28px;height:28px}
+.mstat{flex:0 0 auto;font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px}
+.mstat.ok{background:var(--ok);color:#fff}.mstat.skip{background:var(--card2);color:var(--mute)}.mstat.sub{background:#f59e0b;color:#1a1000}
+.meal-card.ok{border-color:var(--ok)}.meal-card.skip{opacity:.75}.meal-card.sub{border-color:#f59e0b}
+.mbtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.mbtns .mb{min-height:44px;padding:6px 4px;font-size:14px}
+.mb.ok[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#fff}
+.mb.skip[aria-pressed=true]{background:var(--mute);border-color:var(--mute);color:var(--bg)}
+.mb.sub[aria-pressed=true]{background:#f59e0b;border-color:#f59e0b;color:#1a1000}
 .badge{display:inline-block;background:var(--ok);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:2px 10px;vertical-align:middle}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .modal>div{background:var(--card);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;max-width:640px;max-height:88vh;overflow-y:auto}
@@ -1072,7 +1083,7 @@ function useDiet(d){ State.app = normApp(State.app || {}); State.app.diet = sani
 function todayDietCard(){
   const l = State.app?.days?.[today()] || {m:{}, w:0}; const meals = State.app?.diet?.refeicoes || []; const g = waterGoal();
   return h('button',{class:'card pickrow',style:'margin-top:12px;border:1px solid var(--line);border-radius:16px;padding:14px 16px',onclick:()=>{ State.tab='dieta'; render(); window.scrollTo(0,0); }},
-    h('span',{style:'flex:1'}, h('b',{},'Dieta de hoje'), h('span',{class:'mute small',style:'display:block'}, `Água ${((l.w||0)/1000).toLocaleString('pt-BR')} de ${(g/1000).toLocaleString('pt-BR')} L${meals.length? ` • refeições ${meals.filter(x=>l.m?.[x.id]).length}/${meals.length}` : ' • monte seu cardápio'}`),
+    h('span',{style:'flex:1'}, h('b',{},'Dieta de hoje'), h('span',{class:'mute small',style:'display:block'}, `Água ${((l.w||0)/1000).toLocaleString('pt-BR')} de ${(g/1000).toLocaleString('pt-BR')} L${meals.length? ` • refeições ${meals.filter(x=>l.m?.[x.id]||l.sub?.[x.id]).length}/${meals.length}` : ' • monte seu cardápio'}`),
       h('span',{class:'wbar',style:'display:block;margin-top:8px'}, h('i',{style:`width:${Math.min(100,(l.w||0)/g*100)}%`}))), h('span',{class:'tag'},'›'));
 }
 function vDieta(){
@@ -1088,24 +1099,32 @@ function vDieta(){
   if (!d) return h('div',{}, h('h1',{},'Dieta'), water,
     h('div',{class:'card'}, h('h2',{},'Monte seu cardápio'), h('p',{class:'mute'},'Mande a foto do seu cardápio (do nutricionista ou aquele que te passei) e o app monta suas refeições do dia para você marcar.'),
       h('div',{class:'row'}, h('button',{class:'pri',onclick:()=>{ State.files=[]; State.tab='dietaFoto'; render(); }},'Mandar foto do cardápio'), h('button',{onclick:()=>useDiet(DIET_TEMPLATE)},'Usar cardápio pronto'))));
-  const meals = d.refeicoes; const done = meals.filter(x=>l.m?.[x.id]); const extra = l.x || [];
-  const kcal = done.reduce((s,x)=>s+(x.kcal||0),0) + extra.reduce((s,x)=>s+(x.kcal||0),0), prot = done.reduce((s,x)=>s+(x.prot||0),0) + extra.reduce((s,x)=>s+(x.prot||0),0);
+  const meals = d.refeicoes; const done = meals.filter(x=>l.m?.[x.id]); const extra = l.x || []; const subs = Object.values(l.sub||{});
+  const answered = meals.filter(x=>l.m?.[x.id] || l.skip?.[x.id] || l.sub?.[x.id]);
+  const kcal = done.reduce((s,x)=>s+(x.kcal||0),0) + extra.reduce((s,x)=>s+(x.kcal||0),0) + subs.reduce((s,x)=>s+(x.kcal||0),0), prot = done.reduce((s,x)=>s+(x.prot||0),0) + extra.reduce((s,x)=>s+(x.prot||0),0) + subs.reduce((s,x)=>s+(x.prot||0),0);
   const supps = a.supps || ['Creatina (3-5 g)'];
   const tip = weightTrendTip();
   return h('div',{}, h('div',{class:'row'}, h('h1',{style:'flex:3'},'Dieta'), h('button',{style:'flex:0 0 auto',onclick:()=>{ State.dietDraft = clone(d); State.dietEdit=true; render(); }},'Editar')),
     h('p',{class:'mute'}, `${d.nome} • ${cap(new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}`),
     water,
     h('div',{class:'kpis'},
-      h('div',{class:'kpi'}, h('small',{},'Refeições'), h('span',{class:'num'}, `${done.length}/${meals.length}`), h('small',{}, done.length===meals.length ? 'dia completo!' : 'marque ao comer')),
+      h('div',{class:'kpi'}, h('small',{},'Refeições'), h('span',{class:'num'}, `${answered.length}/${meals.length}`), h('small',{}, answered.length===meals.length ? (done.length===meals.length ? 'dia perfeito!' : 'dia registrado') : 'marque cada horário')),
       h('div',{class:'kpi'}, h('small',{},'Calorias'), h('span',{class:'num'}, kcal ? kcal.toLocaleString('pt-BR') : '0'), h('small',{}, d.meta?.kcal ? `de ~${d.meta.kcal.toLocaleString('pt-BR')} kcal` : 'kcal comidas')),
       d.meta?.prot || prot ? h('div',{class:'kpi'}, h('small',{},'Proteína'), h('span',{class:'num'}, `${prot}g`), h('small',{}, d.meta?.prot ? `de ~${d.meta.prot} g` : '')) : null),
-    meals.map(r=>{ const ok = !!l.m?.[r.id];
-      return h('div',{class:'card'}, h('div',{class:`meal ${ok?'done':''}`},
-        h('button',{class:'chk','aria-pressed':String(ok),'aria-label':`${ok?'Desmarcar':'Marcar'} ${r.nome} como feita`,onclick:()=>{ l.m ||= {}; if (ok) delete l.m[r.id]; else { l.m[r.id]=Date.now(); Sound.unlock(); Sound.stop(); } saveAppSoon(); render(); }}, ok?'✓':''),
-        h('div',{style:'flex:1'}, h('div',{class:'mute small'}, r.hora||''), h('h3',{}, r.nome),
-          h('ul',{class:'clean small',style:'margin:6px 0'}, r.itens.map(x=>h('li',{},x))),
-          (r.kcal||r.prot) ? h('div',{class:'mute small'}, [r.kcal? `~${r.kcal} kcal`:null, r.prot? `${r.prot} g de proteína`:null].filter(Boolean).join(' • ')) : null,
-          r.dica ? h('div',{class:'hint'}, h('b',{},'Dica: '), r.dica) : null))); }),
+    State.dietAI ? h('div',{class:'hint',role:'status'}, 'A IA está analisando o que você comeu e reajustando o resto do dia…') : null,
+    l.resumo ? h('div',{class:'card',style:'border-color:#3b82f6'}, h('div',{class:'row'}, h('h3',{style:'flex:3'},'Ajuste do dia'), h('span',{class:'mute small',style:'flex:0 0 auto'}, l.resumoAt ? new Date(l.resumoAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '')), h('p',{class:'small',style:'margin:6px 0 0'}, l.resumo)) : null,
+    meals.map(r=>{ const st = l.m?.[r.id] ? 'ok' : l.sub?.[r.id] ? 'sub' : l.skip?.[r.id] ? 'skip' : ''; const sub = l.sub?.[r.id]; const adj = !st && l.adj?.[r.id];
+      return h('div',{class:'card meal-card '+st},
+        h('div',{class:'meal-head'}, mealIcon(r), h('div',{style:'flex:1'}, h('div',{class:'mute small'}, r.hora||''), h('h3',{}, r.nome)),
+          st ? h('span',{class:'mstat '+st}, st==='ok'?'Comi':st==='sub'?'Comi outra coisa':'Não comi') : null),
+        h('ul',{class:'clean small',style:'margin:8px 0 4px'+(st==='ok'?';opacity:.6':'')}, r.itens.map(x=>h('li',{},x))),
+        (r.kcal||r.prot) ? h('div',{class:'mute small'}, [r.kcal? `~${r.kcal} kcal`:null, r.prot? `${r.prot} g de proteína`:null].filter(Boolean).join(' • ')) : null,
+        adj ? h('div',{class:'hint',style:'border-left:4px solid #3b82f6'}, h('b',{},'Ajuste de hoje: '), adj) : r.dica && !st ? h('div',{class:'hint'}, h('b',{},'Dica: '), r.dica) : null,
+        sub ? h('div',{class:'hint'}, h('b',{},'Você comeu: '), sub.txt, sub.kcal!=null ? ` (~${sub.kcal} kcal • ${sub.prot||0} g de proteína)` : '', sub.dica ? h('div',{style:'margin-top:4px'}, h('b',{},'Dica: '), sub.dica) : null) : null,
+        h('div',{class:'mbtns'},
+          h('button',{class:'mb ok','aria-pressed':String(st==='ok'),onclick:()=>setMeal(r,'ok')}, '✓ Comi'),
+          h('button',{class:'mb skip','aria-pressed':String(st==='skip'),onclick:()=>setMeal(r,'skip')}, '✕ Não comi'),
+          h('button',{class:'mb sub','aria-pressed':String(st==='sub'),onclick:()=>subMeal(r)}, 'Outra coisa'))); }),
     h('div',{class:'card'}, h('div',{class:'row'}, h('h3',{style:'flex:3'},'Comeu algo fora do cardápio?'), h('label',{for:'ffm',class:'btn small',style:'flex:0 0 auto;display:flex;align-items:center'}, State.mealBusy ? 'Analisando…' : 'Foto do prato')),
       h('p',{class:'mute small',style:'margin:4px 0 0'}, aiOn() ? 'Tire foto do prato: a IA estima calorias e proteína e soma no dia.' : 'Para estimar pela foto, ligue a leitura de fotos em Ajustes (chave do Gemini).'),
       extra.length ? h('div',{class:'list',style:'margin-top:8px'}, extra.map((x,i)=> h('div',{class:'ex-row small'}, h('span',{}, h('b',{}, x.nome), x.obs ? h('span',{class:'mute',style:'display:block'}, x.obs) : null), h('span',{style:'white-space:nowrap'}, `~${x.kcal||0} kcal • ${x.prot||0} g `, h('button',{class:'ghost small',style:'min-height:30px;padding:0 6px','aria-label':'Remover',onclick:()=>{ l.x.splice(i,1); saveAppSoon(); render(); }},'✕'))))) : null),
@@ -1146,6 +1165,79 @@ function vDietaFoto(){
       h('button',{class:'pri',style:'width:100%;margin-top:14px;min-height:56px;font-size:18px',disabled:State.aiBusy||State.filesBusy||!has,onclick:()=>{ if (!aiOn()){ if (window.claude){ toast('Dentro do Claude a leitura de fotos não está disponível. Abra italowillian.github.io/AcademiaMobile'); return; } openSettings('Para ler a foto, cole sua chave grátis do Gemini (seção IA) e toque em Testar e salvar.'); return; } readDiet(); }}, State.aiBusy ? 'Lendo o cardápio…' : has ? 'Ler cardápio' : 'Escolha a foto acima')),
     State.aiBusy ? h('div',{class:'card'}, h('p',{}, State.aiNote || 'Lendo seu cardápio. Leva uns segundos.'), h('button',{class:'ghost',onclick:()=>State.ai?.abort()},'Parar')) : null,
     State.aiOut?.error ? h('div',{class:'banner'}, State.aiOut.error) : null);
+}
+const MEAL_ICONS = {
+  nascer:{c:'#f59e0b', p:'<path d="M3 18h18M5 14a7 7 0 0 1 14 0"/><path d="M12 4v3M4.9 7.9l2 2M19.1 7.9l-2 2"/>'},
+  sol:{c:'#f59e0b', p:'<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>'},
+  prato:{c:'#22c55e', p:'<circle cx="12" cy="13" r="7.5"/><circle cx="12" cy="13" r="4"/><path d="M2.5 4v5M4 4v5M5.5 4v5M4 9v12M20.5 4c-1.5 0-2 2-2 5h2v12"/>'},
+  lanche:{c:'#ec4899', p:'<path d="M12 7c-1-3-4-3.5-5.5-2 -3 3-1.5 11 2 14 1.5 1.3 2.5 1 3.5 0 1 1 2 1.3 3.5 0 3.5-3 5-11 2-14C16 3.5 13 4 12 7z"/><path d="M12 7c0-2 1-3.5 3-4.5"/>'},
+  jantar:{c:'#3b82f6', p:'<path d="M7 3v8a2 2 0 0 0 2 2v8M7 3v5M9 3v5M11 3v5M7 8h4"/><path d="M17 3c-2 1-3 4-3 7h3v11"/>'},
+  lua:{c:'#8b5cf6', p:'<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>'}};
+function mealKind(r){
+  const n = key(r.nome), t = mealMinutes(r.hora);
+  if (/ceia|dormir|noite/.test(n)) return 'lua';
+  if (/jantar|janta/.test(n)) return 'jantar';
+  if (/almoco/.test(n)) return 'prato';
+  if (/lanche|merenda|pre treino|pos treino/.test(n)) return 'lanche';
+  if (/cafe|manha|desjejum|acordar|sair/.test(n)) return t!=null && t<7*60 ? 'nascer' : 'sol';
+  if (t==null) return 'prato';
+  return t<7*60 ? 'nascer' : t<11*60 ? 'sol' : t<14*60+30 ? 'prato' : t<18*60 ? 'lanche' : t<21*60+30 ? 'jantar' : 'lua';
+}
+function mealIcon(r){
+  const k = MEAL_ICONS[mealKind(r)]; const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS,'svg'); svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('fill','none'); svg.setAttribute('stroke', k.c); svg.setAttribute('stroke-width','1.8'); svg.setAttribute('stroke-linecap','round'); svg.setAttribute('stroke-linejoin','round'); svg.setAttribute('aria-hidden','true');
+  svg.innerHTML = k.p; // ícones fixos do próprio app
+  return h('span',{class:'micon',style:`background:color-mix(in srgb, ${k.c} 16%, transparent)`}, svg);
+}
+function setMeal(r, st){
+  const l = dayLog(today()); l.m ||= {}; l.skip ||= {}; l.sub ||= {};
+  const was = l.m[r.id] ? 'ok' : l.skip[r.id] ? 'skip' : l.sub[r.id] ? 'sub' : '';
+  delete l.m[r.id]; delete l.skip[r.id]; delete l.sub[r.id];
+  if (was !== st){ if (st==='ok'){ l.m[r.id] = Date.now(); Sound.unlock(); Sound.stop(); } if (st==='skip') l.skip[r.id] = 1; }
+  if (l.adj) delete l.adj[r.id];
+  saveAppSoon(); render();
+  if (st==='skip' && was!=='skip' && aiOn()) replanDiet(`Pulou a refeição "${r.nome}" (${r.hora}).`);
+}
+function subMeal(r){
+  const l = dayLog(today());
+  if (l.sub?.[r.id]){ delete l.sub[r.id]; saveAppSoon(); render(); return; }
+  let txt = '', kc = '';
+  modal(h('div',{}, h('div',{class:'row'}, mealIcon(r), h('h2',{style:'flex:3'}, `O que você comeu no ${r.nome.toLowerCase()}?`)),
+    h('p',{class:'mute small'}, `No lugar de: ${r.itens.join(' • ')}`),
+    h('textarea',{'aria-label':'O que você comeu',placeholder:'Ex.: 4 biscoitos recheados e um café com açúcar',oninput:e=>txt=e.target.value}),
+    !aiOn() ? h('div',{}, h('label',{for:'sk'},'Calorias (se souber)'), h('input',{id:'sk',inputmode:'numeric',placeholder:'Ex.: 300',oninput:e=>kc=e.target.value})) : h('p',{class:'mute small'},'A IA estima calorias e proteína, te dá uma dica e reajusta as próximas refeições de hoje.'),
+    h('div',{class:'row',style:'margin-top:12px'}, h('button',{class:'pri',onclick:()=>{
+      if (!txt.trim()){ toast('Escreva o que você comeu.'); return; }
+      l.sub ||= {}; delete l.m?.[r.id]; delete l.skip?.[r.id];
+      l.sub[r.id] = {txt: txt.trim().slice(0,160), kcal: num(kc), prot: null, dica: ''};
+      saveAppSoon(); closeModal();
+      if (aiOn()) replanDiet(`No horário "${r.nome}" (${r.hora}) comeu: ${txt.trim()}`, r.id);
+      else toast('Registrado. Ligue a leitura de fotos em Ajustes para a IA estimar e reajustar a dieta.');
+    }},'Salvar'), h('button',{onclick:closeModal},'Cancelar'))));
+}
+async function replanDiet(evento, subId){
+  const a = State.app, d = a.diet, l = dayLog(today()); if (!d) return;
+  const agora = new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const estado = d.refeicoes.map(r=>({ nome:r.nome, hora:r.hora, itens:r.itens, kcal:r.kcal, prot:r.prot,
+    status: l.m?.[r.id] ? 'comeu como planejado' : l.skip?.[r.id] ? 'não comeu' : l.sub?.[r.id] ? `comeu outra coisa: ${l.sub[r.id].txt}` : 'ainda não' }));
+  const extras = (l.x||[]).map(x=>`${x.nome} (~${x.kcal} kcal)`);
+  const prompt = `Você é nutricionista esportivo. A pessoa quer: ${a.profile?.objetivo || a.goal || 'ganhar massa'}${num(a.profile?.peso) ? `, pesa ${a.profile.peso} kg` : ''}. Agora são ${agora}.
+Meta do dia: ${d.meta?.kcal||'?'} kcal e ${d.meta?.prot||'?'} g de proteína.
+Cardápio de hoje e o que já aconteceu (JSON): ${JSON.stringify(estado)}
+Extras fora do cardápio: ${extras.join('; ') || 'nenhum'}.
+Último acontecimento: ${evento}
+Tarefa: ${subId ? 'estime calorias e proteína do que foi comido no lugar e dê uma dica curta e sem julgamento sobre essa troca; ' : ''}reajuste SÓ as refeições que ainda não aconteceram para fechar o dia perto da meta (mais proteína se faltou, menos açúcar se exagerou), com trocas simples e baratas. Não mexa nas refeições já feitas.
+Responda SOMENTE com JSON: {${subId ? '"kcal":numero,"prot":numero,"dica":"até 20 palavras",' : ''}"resumo":"2 frases: como está o dia e o que fazer","ajustes":[{"refeicao":"nome exato da refeição","sugestao":"até 25 palavras"}]}`;
+  State.dietAI = true; render();
+  try {
+    const r = await askAI(prompt, {json:true});
+    if (subId && l.sub?.[subId]){ l.sub[subId].kcal = Math.round(num(r.kcal)||0); l.sub[subId].prot = Math.round(num(r.prot)||0); l.sub[subId].dica = String(r.dica||'').slice(0,200); }
+    l.adj = {};
+    for (const aj of Array.isArray(r.ajustes) ? r.ajustes : []){ const m = d.refeicoes.find(x=>key(x.nome)===key(aj.refeicao)); if (m && !l.m?.[m.id] && !l.skip?.[m.id] && !l.sub?.[m.id]) l.adj[m.id] = String(aj.sugestao||'').slice(0,240); }
+    l.resumo = String(r.resumo||'').slice(0,400); l.resumoAt = Date.now();
+    saveAppSoon(); toast('Dieta de hoje reajustada.');
+  } catch (e){ const m = aiErr(e); if (m) toast(m); }
+  finally { State.dietAI = false; render(); }
 }
 async function onMealPhoto(ev){
   const f = ev.target.files[0]; ev.target.value=''; if (!f) return;
