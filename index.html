@@ -150,6 +150,9 @@ button.day{border:0;min-height:0;padding:8px 0;font:inherit;font-size:13px;color
 .mb.ok[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#fff}
 .mb.skip[aria-pressed=true]{background:var(--mute);border-color:var(--mute);color:var(--bg)}
 .mb.sub[aria-pressed=true]{background:#f59e0b;border-color:#f59e0b;color:#1a1000}
+.undo{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.undo span{flex:1;font-size:14px}.undo button{min-height:40px;padding:6px 12px;font-size:14px;background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,transparent)}
+.undo button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
 .badge{display:inline-block;background:var(--ok);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:2px 10px;vertical-align:middle}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .modal>div{background:var(--card);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;max-width:640px;max-height:88vh;overflow-y:auto}
@@ -167,6 +170,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 <main id="view"></main>
 <div id="sess"></div>
 <div id="edit"></div>
+<div id="undo"></div>
 <div id="restbar"></div>
 <div id="modal"></div>
 <input id="ffg" type="file" accept="image/*" class="vh" tabindex="-1" aria-hidden="true">
@@ -500,6 +504,19 @@ function deloadOn(){ const u = State.app?.profile?.deloadUntil; return !!u && u>
 function confetti(){ if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const box = h('div',{class:'confetti','aria-hidden':'true'}); for (let i=0;i<36;i++){ box.append(h('i',{style:`left:${Math.random()*100}%;background:${['#ff7a1a','#3ddc84','#3b82f6','#facc15','#ef4444'][i%5]};animation-delay:${Math.random()*.3}s;transform:rotate(${Math.random()*360}deg)`})); } document.body.append(box); setTimeout(()=>box.remove(), 1800); }
 function shareText(text, title){ if (navigator.share) { navigator.share({title, text}).catch(()=>{}); return; } navigator.clipboard?.writeText(text).then(()=>toast('Copiado! Cole onde quiser.'), ()=>toast('Não consegui copiar aqui.')); }
 
+const undoEl = document.getElementById('undo'); let undoTimer = null;
+function offerUndo(label, restore, addHere){
+  clearTimeout(undoTimer); State.undo = {label, restore, addHere}; render();
+  undoTimer = setTimeout(()=>{ State.undo = null; render(); }, 10000);
+}
+function renderUndo(){
+  const u = State.undo; if (!u){ undoEl.replaceChildren(); return; }
+  undoEl.replaceChildren(h('div',{class:'undo',role:'status'}, h('span',{}, u.label),
+    h('button',{class:'pri',onclick:()=>{ clearTimeout(undoTimer); State.undo=null; u.restore(); render(); }},'Desfazer'),
+    u.addHere ? h('button',{onclick:()=>{ clearTimeout(undoTimer); State.undo=null; u.addHere(); }},'Pôr outro') : null,
+    h('button',{'aria-label':'Fechar aviso',onclick:()=>{ clearTimeout(undoTimer); State.undo=null; render(); }},'✕')));
+}
+
 function goDay(ds){ State.tab='agenda'; State.calDay=ds; State.calMonth=ds.slice(0,7); if (State.live) State.live.open=false; render(); window.scrollTo(0,0); }
 
 // ---------- estado ----------
@@ -550,7 +567,7 @@ function render(){
     State.warn ? h('div',{class:'banner',role:'status'}, State.warn) : null,
     State.loading ? h('p',{class:'mute'},'Carregando seus dados…') : v
   ].filter(Boolean));
-  renderSess(); renderEditor(); renderRest();
+  renderSess(); renderEditor(); renderRest(); renderUndo();
 }
 function storeNote(){
   const t = Store.mode==='cloud' ? 'Dados salvos na sua conta do Claude: aparecem em qualquer aparelho.'
@@ -701,7 +718,7 @@ function startSession(i){
     ex: d.exercicios.map(e=>{ const sg = suggestion(e); const last = lastFor(e.nome);
       return { name:e.nome, series:e.series, reps:e.reps, descanso:e.descanso||90, dica:e.dica||tipFor(e.nome), sug: sg,
         sets:[...Array(Math.max(1, dl ? Math.ceil((e.series|0)/2) : (e.series|0)))].map((_,k)=>({ w: sg?.w ?? (last?.ex.sets[k]?.w ?? ''), plan: (repRange(e.reps)? String(repRange(e.reps).max) : ''), r:'', done:false, t:0, run:0 })) }; }) };
-  State.live.lastWater = Date.now();
+  State.live.lastWater = Date.now(); State.sessScroll = 0;
   Store.saveLive(stripLive()); keepAwake(true); render(); askNotif();
 }
 function stripLive(){ const l = clone(State.live); delete l.open; return l; }
@@ -720,7 +737,7 @@ function renderSess(){
     const wRef = (e.sets.find(t=>!t.done) || e.sets[0])?.w; const wu = ei<=1 && rr && rr.max<=10 ? warmup(e.sets[0]?.w) : null; const pl = isBarbell(e.name) && num(wRef) ? plates(wRef) : null;
     return h('div',{class:'card'+(e.ss?' ss':'')},
       h('div',{class:'row',style:'align-items:flex-start'}, h('div',{style:'flex:3'}, h('h3',{}, `${ei+1}. ${e.name}`), h('div',{class:'mute small'}, `${e.sets.length} × ${e.reps} • descanso ${prefRest()||e.descanso}s${e.ss?' • bi-set com o próximo':''}`)),
-        h('button',{class:'ghost small',style:'flex:0 0 auto;min-height:40px','aria-label':'Remover exercício',onclick:()=>{ if (L.ex.length>1){ L.ex.splice(ei,1); L.fi=null; saveLiveSoon(); render(); } }},'✕')),
+        h('button',{class:'ghost small',style:'flex:0 0 auto;min-height:40px','aria-label':'Remover exercício',onclick:()=>{ if (L.ex.length<=1){ toast('O treino precisa de pelo menos 1 exercício. Use Trocar.'); return; } const [gone] = L.ex.splice(ei,1); L.fi=null; saveLiveSoon(); offerUndo(`${gone.name} removido.`, ()=>{ L.ex.splice(ei,0,gone); saveLiveSoon(); }, ()=>pickExercise(x=>{ const last = lastFor(x.n); L.ex.splice(ei,0,{name:x.n, series:3, reps:'8-12', descanso:90, dica:x.t||'', sug:null, sets:[0,1,2].map(k=>({w:last?.ex.sets[k]?.w ?? '', plan:'10', r:'', done:false, t:0, run:0}))}); saveLiveSoon(); render(); }, groupOf(gone.name))); }},'✕')),
       e.dica ? h('div',{class:'mute small',style:'margin-top:4px'}, e.dica) : null,
       note ? h('div',{class:'small',style:'margin-top:4px'}, h('b',{},'Sua anotação: '), note) : null,
       wu?.length ? h('div',{class:'hint'}, h('b',{},'Aquecimento (não conta): '), wu.map(x=>`${fmtKg(x.w)} kg × ${x.r}`).join(' · ')) : null,
@@ -745,7 +762,8 @@ function renderSess(){
     );
   });
   const doneSets = L.ex.reduce((a,e)=>a+e.sets.filter(t=>t.done).length,0), allSets = L.ex.reduce((a,e)=>a+e.sets.length,0);
-  sessEl.replaceChildren(h('div',{class:'sess',role:'dialog','aria-label':'Treino em andamento'},
+  queueMicrotask(()=>{ const n = sessEl.firstChild; if (n && State.sessScroll) n.scrollTop = State.sessScroll; });
+  sessEl.replaceChildren(h('div',{class:'sess',onscroll:e=>{ State.sessScroll = e.target.scrollTop; },role:'dialog','aria-label':'Treino em andamento'},
     h('header',{}, h('div',{class:'row'}, h('div',{style:'flex:2'}, h('div',{class:'mute small'}, L.dayName), h('div',{class:'big','data-elapsed':'1'}, fmt((Date.now()-L.start)/1000))),
       h('div',{style:'flex:0 0 auto;display:flex;flex-direction:column;gap:6px'}, h('button',{class:'pri',onclick:finishAsk},'Finalizar'), h('div',{style:'display:flex;gap:6px'}, h('button',{class:'ghost small',style:'min-height:38px;padding:4px 10px','aria-pressed':String(!!State.focus),onclick:()=>{ State.focus=!State.focus; LS.set('focus', State.focus); L.fi=null; render(); }}, State.focus?'Ver todos':'Modo foco'), h('button',{class:'ghost small',style:'min-height:38px;padding:4px 10px',onclick:()=>{L.open=false;render();}},'Minimizar')))),
       h('div',{class:'mute small'}, `${doneSets}/${allSets} séries feitas • descanso ${prefRest()? prefRest()+'s (seu padrão)' : 'da ficha'}${waterEvery()? ` • água a cada ${waterEvery()} min` : ''}`)),
@@ -869,12 +887,13 @@ function openEditor(s, date){
   if (s){ d = clone(s); d.min = Math.round((s.dur||0)/60); d.ex = d.ex||[]; }
   else { const i = plan ? nextDayIdx() : -1;
     d = { id:uid(), type:'treino', manual:true, date: date || today(), min:60, dayIdx:i, dayName: plan?.dias[i]?.nome || 'Treino livre', planName: plan?.nome || '', planId: plan?.id || '', ex: i>=0 ? fromPlanDay(i) : [] }; }
-  State.editor = { d, isNew: !s, origStart: s?.start }; render();
+  State.editor = { d, isNew: !s, origStart: s?.start }; State.editScroll = 0; render();
 }
 function renderEditor(){
   const E = State.editor; if (!E){ editEl.replaceChildren(); return; }
   const d = E.d, plan = State.app?.plan;
-  editEl.replaceChildren(h('div',{class:'sess',role:'dialog','aria-label': E.isNew?'Registrar treino':'Editar treino'},
+  queueMicrotask(()=>{ const n = editEl.firstChild; if (n && State.editScroll) n.scrollTop = State.editScroll; });
+  editEl.replaceChildren(h('div',{class:'sess',onscroll:e=>{ State.editScroll = e.target.scrollTop; },role:'dialog','aria-label': E.isNew?'Registrar treino':'Editar treino'},
     h('header',{}, h('div',{class:'row'}, h('h2',{style:'flex:3'}, E.isNew?'Registrar treino':'Editar treino'),
       h('button',{class:'pri',style:'flex:0 0 auto',onclick:saveEditor},'Salvar'), h('button',{class:'ghost',style:'flex:0 0 auto',onclick:()=>{ State.editor=null; render(); }},'Cancelar'))),
     h('main',{},
@@ -888,13 +907,15 @@ function renderEditor(){
             h('option',{value:'',selected:d.dayIdx<0},'Nada: vou escolher os exercícios'), plan.dias.map((x,i)=>h('option',{value:String(i),selected:d.dayIdx===i}, x.nome)))) : null,
         h('p',{class:'mute small',style:'margin:10px 0 0'},'Preencha carga e repetições do que você fez. Séries em branco não são salvas.')),
       d.ex.map((e,ei)=> h('div',{class:'card'},
-        h('div',{class:'row'}, h('h3',{style:'flex:3'}, `${ei+1}. ${e.name}`), h('button',{class:'ghost small',style:'flex:0 0 auto','aria-label':`Remover ${e.name}`,onclick:()=>{ d.ex.splice(ei,1); render(); }},'✕')),
+        h('div',{class:'row'}, h('h3',{style:'flex:3'}, `${ei+1}. ${e.name}`),
+          h('button',{class:'ghost small',style:'flex:0 0 auto;min-height:40px;padding:4px 10px',onclick:()=>pickExercise(x=>{ const last = lastFor(x.n); e.name = x.n; e.sets.forEach((t,k)=>{ t.w = last?.ex.sets[k]?.w ?? t.w; }); render(); }, groupOf(e.name))},'Trocar'),
+          h('button',{class:'ghost small',style:'flex:0 0 auto','aria-label':`Remover ${e.name}`,onclick:()=>{ const [gone] = d.ex.splice(ei,1); offerUndo(`${gone.name} removido.`, ()=>{ d.ex.splice(ei,0,gone); }, ()=>pickExercise(x=>{ const last = lastFor(x.n); d.ex.splice(ei,0,{name:x.n, series:3, reps:'', sets:[0,1,2].map(k=>({w:last?.ex.sets[k]?.w ?? '', r:'', done:true}))}); render(); }, groupOf(gone.name))); }},'✕')),
         e.reps ? h('div',{class:'mute small'}, `Meta da ficha: ${e.series} × ${e.reps}`) : null,
         h('div',{class:'set eset mute small'}, h('span',{},'#'), h('span',{style:'text-align:center'},'kg'), h('span',{style:'text-align:center'},'reps'), h('span',{})),
         e.sets.map((t,si)=> h('div',{class:'set eset'}, h('b',{}, si+1),
           h('button',{class:'pk'+(t.w?'':' empty'),'aria-label':`Carga série ${si+1}`,onclick:()=>pickKg(t, render)}, t.w ? String(t.w).replace('.',',') : 'kg'),
           h('button',{class:'pk'+(t.r?'':' empty'),'aria-label':`Repetições série ${si+1}`,onclick:()=>pickReps(t,'r',repRange(e.reps),render)}, t.r || 'reps'),
-          h('button',{class:'ghost','aria-label':`Remover série ${si+1}`,onclick:()=>{ e.sets.splice(si,1); if (!e.sets.length) d.ex.splice(ei,1); render(); }},'✕'))),
+          h('button',{class:'ghost','aria-label':`Remover série ${si+1}`,onclick:()=>{ const [gs] = e.sets.splice(si,1); let gone = null; if (!e.sets.length){ [gone] = d.ex.splice(ei,1); } offerUndo(gone ? `${gone.name} removido.` : `Série ${si+1} removida.`, ()=>{ if (gone){ gone.sets.splice(si,0,gs); d.ex.splice(ei,0,gone); } else e.sets.splice(si,0,gs); }); }},'✕'))),
         h('button',{class:'ghost small',style:'margin-top:6px',onclick:()=>{ const lt = e.sets[e.sets.length-1]; e.sets.push({w:lt?.w||'', r:lt?.r||'', done:true}); render(); }},'+ Série'))),
       h('button',{style:'width:100%',onclick:()=>pickExercise(x=>{ const last = lastFor(x.n); d.ex.push({name:x.n, series:3, reps:'', sets:[0,1,2].map(k=>({w:last?.ex.sets[k]?.w ?? '', r:'', done:true}))}); render(); })},'+ Adicionar exercício'),
       !E.isNew ? h('button',{class:'ghost',style:'width:100%;margin-top:12px;color:var(--bad)',onclick:()=>confirmDelete(State.sessions.find(x=>x.id===d.id))},'Excluir este treino') : null)));
@@ -912,7 +933,7 @@ function saveEditor(){
     vol: Math.round(ex.reduce((a,e)=>a+e.sets.reduce((b,t)=>b+(num(t.w)||0)*(num(t.r)||0),0),0)), setsDone: ex.reduce((a,e)=>a+e.sets.length,0) };
   Store.saveSession(s);
   State.sessions = [s, ...State.sessions.filter(x=>x.id!==s.id)].sort((a,b)=>b.start-a.start);
-  State.editor = null; render(); toast(E.isNew ? 'Treino registrado!' : 'Treino atualizado.');
+  State.editor = null; State.undo = null; render(); toast(E.isNew ? 'Treino registrado!' : 'Treino atualizado.');
 }
 function confirmDelete(s){
   if (!s){ State.editor=null; render(); return; }
