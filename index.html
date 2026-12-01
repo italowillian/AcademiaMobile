@@ -153,6 +153,9 @@ button.day{border:0;min-height:0;padding:8px 0;font:inherit;font-size:13px;color
 .undo{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 .undo span{flex:1;font-size:14px}.undo button{min-height:40px;padding:6px 12px;font-size:14px;background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 40%,transparent)}
 .undo button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.mv{flex:0 0 auto;min-height:40px;min-width:40px;padding:4px 8px;font-size:18px}
+.mv:disabled{opacity:.3}
+.rep{white-space:pre-line;line-height:1.55}
 .badge{display:inline-block;background:var(--ok);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:2px 10px;vertical-align:middle}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .modal>div{background:var(--card);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;max-width:640px;max-height:88vh;overflow-y:auto}
@@ -504,6 +507,10 @@ function deloadOn(){ const u = State.app?.profile?.deloadUntil; return !!u && u>
 function confetti(){ if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const box = h('div',{class:'confetti','aria-hidden':'true'}); for (let i=0;i<36;i++){ box.append(h('i',{style:`left:${Math.random()*100}%;background:${['#ff7a1a','#3ddc84','#3b82f6','#facc15','#ef4444'][i%5]};animation-delay:${Math.random()*.3}s;transform:rotate(${Math.random()*360}deg)`})); } document.body.append(box); setTimeout(()=>box.remove(), 1800); }
 function shareText(text, title){ if (navigator.share) { navigator.share({title, text}).catch(()=>{}); return; } navigator.clipboard?.writeText(text).then(()=>toast('Copiado! Cole onde quiser.'), ()=>toast('Não consegui copiar aqui.')); }
 
+function moveBtns(list, i, after){
+  return [h('button',{class:'ghost small mv','aria-label':'Subir exercício',disabled:i===0,onclick:()=>{ [list[i-1],list[i]] = [list[i],list[i-1]]; after(); }},'↑'),
+          h('button',{class:'ghost small mv','aria-label':'Descer exercício',disabled:i===list.length-1,onclick:()=>{ [list[i+1],list[i]] = [list[i],list[i+1]]; after(); }},'↓')];
+}
 const undoEl = document.getElementById('undo'); let undoTimer = null;
 function offerUndo(label, restore, addHere){
   clearTimeout(undoTimer); State.undo = {label, restore, addHere}; render();
@@ -515,6 +522,101 @@ function renderUndo(){
     h('button',{class:'pri',onclick:()=>{ clearTimeout(undoTimer); State.undo=null; u.restore(); render(); }},'Desfazer'),
     u.addHere ? h('button',{onclick:()=>{ clearTimeout(undoTimer); State.undo=null; u.addHere(); }},'Pôr outro') : null,
     h('button',{'aria-label':'Fechar aviso',onclick:()=>{ clearTimeout(undoTimer); State.undo=null; render(); }},'✕')));
+}
+
+function prevSame(s){ return State.sessions.find(x=>x.type==='treino' && x.id!==s.id && x.start<s.start && key(x.dayName)===key(s.dayName)); }
+function analyzeSession(s, manual){
+  const out = []; const p = prevSame(s);
+  if (p){ const dv = p.vol ? Math.round((s.vol-p.vol)/p.vol*100) : null; if (dv!=null) out.push(dv>=0 ? `• Volume ${dv}% maior que o último ${s.dayName} (${s.vol.toLocaleString('pt-BR')} kg).` : `• Volume ${Math.abs(dv)}% menor que o último ${s.dayName}. Normal em dia cansado; olhe sono e comida.`); }
+  else out.push(`• Primeiro registro de ${s.dayName}: ele vira a base para comparar os próximos.`);
+  const sets = s.ex.flatMap(e=>e.sets); const withPlan = sets.filter(t=>num(t.plan)!=null && num(t.r)!=null);
+  if (withPlan.length){ const hit = withPlan.filter(t=>num(t.r)>=num(t.plan)).length; out.push(`• Bateu a meta de repetições em ${hit} de ${withPlan.length} séries.`); }
+  const ups = [], downs = [];
+  for (const e of s.ex){ const before = State.sessions.filter(x=>x.type==='treino' && x.id!==s.id && x.start<s.start).flatMap(x=>(x.ex||[]).filter(y=>key(y.name)===key(e.name))); if (!before.length) continue;
+    const bw = Math.max(...before.flatMap(y=>y.sets.map(t=>num(t.w)||0))); const w = Math.max(...e.sets.map(t=>num(t.w)||0)); if (w>bw) ups.push(e.name); else if (w && w<bw*0.9) downs.push(e.name); }
+  if (ups.length) out.push(`• Recorde de carga: ${ups.join(', ')}.`);
+  if (downs.length) out.push(`• Carga bem abaixo do seu melhor em: ${downs.join(', ')}. Se não foi de propósito, volte a subir aos poucos.`);
+  const rirs = sets.map(t=>t.rir).filter(x=>x!=='' && x!=null).map(Number);
+  if (rirs.length){ const avg = rirs.reduce((a,b)=>a+b,0)/rirs.length; out.push(avg>=2.5 ? '• Sobraram muitas repetições: dá para subir a carga na próxima.' : avg<0.5 ? '• Muitas séries até a falha: ótimo para estímulo, mas cuide da recuperação.' : '• Esforço na medida certa (1-2 repetições sobrando).'); }
+  if (!manual && s.dur) out.push(`• Duração ${fmt(s.dur)}${s.dur>100*60 ? ': longo; descansos menores nos isolados ajudam.' : '.'}`);
+  const g = {}; for (const e of s.ex) { const k = groupOf(e.name); g[k] = (g[k]||0) + e.sets.length; }
+  out.push(`• Séries: ${Object.entries(g).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}`).join(', ')}.`);
+  return out.join('\n');
+}
+async function aiAnalyze(s, onDone){
+  if (!aiOn()) return;
+  const p = prevSame(s); State.analyzing = s.id; onDone?.();
+  const brief = x => x ? x.ex.map(e=>`${e.name}: ${e.sets.map(t=>`${t.w||0}kg×${t.r||0}${t.plan?`/meta ${t.plan}`:''}${t.rir!==''&&t.rir!=null?` (sobrou ${t.rir})`:''}`).join(', ')}`).join('; ') : 'nenhum';
+  try {
+    const txt = await askAI(`Você é personal trainer baseado em evidências. Objetivo: ${State.app?.profile?.objetivo || State.app?.goal || 'ganhar massa'}.
+Treino de hoje (${s.dayName}, ${Math.round((s.dur||0)/60)} min): ${brief(s)}
+Último ${s.dayName}: ${brief(p)}
+Resumo automático: ${s.analise}
+Escreva a análise deste treino em português do Brasil, 4 a 6 linhas curtas começando com "• ": o que foi bem, o que travou, e a carga ou repetição alvo para 2-3 exercícios no próximo ${s.dayName}. Sem markdown, sem enrolação.`, {});
+    s.analiseIA = String(txt).replace(/\*\*/g,'').trim().slice(0,1200); Store.saveSession(s);
+  } catch {}
+  finally { if (State.analyzing===s.id) State.analyzing = null; onDone?.(); render(); }
+}
+// relatórios semanais (segunda a domingo) e mensais
+function periodStats(from, to){
+  const tr = State.sessions.filter(s=>s.type==='treino' && s.start>=from && s.start<to);
+  const rest = State.sessions.filter(s=>s.type==='descanso' && s.start>=from && s.start<to).length;
+  const vol = tr.reduce((a,s)=>a+(s.vol||0),0), sets = tr.reduce((a,s)=>a+(s.setsDone||0),0), dur = tr.reduce((a,s)=>a+(s.dur||0),0);
+  const g = {}; for (const s of tr) for (const e of s.ex||[]){ const k = groupOf(e.name); g[k] = (g[k]||0) + (e.sets||[]).length; }
+  const prs = []; for (const s of tr) for (const e of s.ex||[]){ const w = Math.max(...e.sets.map(t=>num(t.w)||0)); const prev = State.sessions.filter(x=>x.type==='treino' && x.start<from).flatMap(x=>(x.ex||[]).filter(y=>key(y.name)===key(e.name))).flatMap(y=>y.sets.map(t=>num(t.w)||0)); if (prev.length && w>Math.max(...prev) && !prs.some(p=>p.n===e.name)) prs.push({n:e.name, w}); }
+  const days = []; for (let t=from; t<to; t+=864e5) days.push(today(new Date(t+12*3600e3)));
+  const logs = days.map(d=>State.app?.days?.[d]).filter(Boolean); const meals = (State.app?.diet?.refeicoes||[]).length;
+  const water = logs.length ? Math.round(logs.reduce((a,l)=>a+(l.w||0),0)/days.length) : 0;
+  const mealPct = meals && logs.length ? Math.round(logs.reduce((a,l)=>a+Object.keys(l.m||{}).length,0)/(meals*days.length)*100) : null;
+  const ws = (State.app?.weights||[]).filter(w=>{ const t = new Date(w.d+'T12:00').getTime(); return t>=from && t<to; }).sort((a,b)=>a.d<b.d?-1:1);
+  const peso = ws.length>1 ? num(ws[ws.length-1].kg)-num(ws[0].kg) : null;
+  return {tr:tr.length, rest, vol, sets, dur, g, prs, water, mealPct, peso, any: tr.length || logs.length};
+}
+function reportText(kind, st, prev, label){
+  const lines = [`${kind==='semana' ? 'Semana' : 'Mês'}: ${label}`];
+  lines.push(`• Treinos: ${st.tr}${kind==='semana' ? ` de ${State.app?.plan?.dias?.length || 4} planejados` : ''} • descansos registrados: ${st.rest}`);
+  lines.push(`• Volume: ${st.vol.toLocaleString('pt-BR')} kg${prev && prev.vol ? ` (${st.vol>=prev.vol?'+':''}${Math.round((st.vol-prev.vol)/prev.vol*100)}% vs ${kind==='semana'?'semana':'mês'} anterior)` : ''} • ${st.sets} séries • ${fmt(st.dur)} treinando`);
+  const g = Object.entries(st.g).sort((a,b)=>b[1]-a[1]); if (g.length) lines.push(`• Séries por músculo: ${g.map(([k,v])=>`${k} ${v}`).join(', ')}`);
+  if (kind==='semana'){ const low = g.filter(([,v])=>v<10).map(([k])=>k); if (low.length) lines.push(`• Abaixo de 10 séries (meta para crescer): ${low.join(', ')}`); }
+  if (st.prs.length) lines.push(`• Recordes: ${st.prs.slice(0,6).map(p=>`${p.n} ${fmtKg(p.w)} kg`).join(', ')}`);
+  if (st.water) lines.push(`• Água média: ${(st.water/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})} L/dia (meta ${(waterGoal()/1000).toLocaleString('pt-BR')} L)`);
+  if (st.mealPct!=null) lines.push(`• Refeições do cardápio cumpridas: ${st.mealPct}%`);
+  if (st.peso!=null) lines.push(`• Peso: ${st.peso>=0?'+':''}${fmtKg(st.peso)} kg no período`);
+  return lines.join('\n');
+}
+async function checkReports(){
+  const a = State.app; if (!a || State.needLogin || State.loading || State.reporting) return;
+  a.reports ||= []; const have = new Set(a.reports.map(r=>r.id)); const todo = [];
+  const ws0 = weekStart(new Date()).getTime(), W = 7*864e5;
+  const wk = {id:'S-'+today(new Date(ws0-W)), kind:'semana', from:ws0-W, to:ws0, label:`${today(new Date(ws0-W)).split('-').reverse().slice(0,2).join('/')} a ${today(new Date(ws0-864e5)).split('-').reverse().slice(0,2).join('/')}`, pfrom:ws0-2*W};
+  const now = new Date(); const m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), m1 = new Date(now.getFullYear(), now.getMonth()-1, 1).getTime(), m2 = new Date(now.getFullYear(), now.getMonth()-2, 1).getTime();
+  const mo = {id:'M-'+today(new Date(m1)).slice(0,7), kind:'mes', from:m1, to:m0, label: cap(new Date(m1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'})), pfrom:m2};
+  for (const r of [wk, mo]) if (!have.has(r.id)) todo.push(r);
+  if (!todo.length) return;
+  State.reporting = true;
+  try {
+    for (const r of todo){
+      const st = periodStats(r.from, r.to); if (!st.any){ a.reports.push({id:r.id, kind:r.kind, label:r.label, vazio:true, at:Date.now(), lido:true}); continue; }
+      const prev = periodStats(r.pfrom, r.from);
+      const rep = {id:r.id, kind:r.kind, label:r.label, texto:reportText(r.kind, st, prev, r.label), at:Date.now(), lido:false};
+      if (aiOn()){ try { const t = await askAI(`Você é personal trainer e nutricionista esportivo. Objetivo da pessoa: ${a.profile?.objetivo || a.goal || 'ganhar massa'}. Abaixo o relatório ${r.kind==='semana'?'da semana':'do mês'} com os números reais.\n\n${rep.texto}\n\nEscreva uma análise em português do Brasil, 4 a 7 linhas curtas começando com "• ": destaque o que foi bem, o principal ponto a melhorar e 2-3 metas práticas para ${r.kind==='semana'?'a próxima semana':'o próximo mês'} (treino, comida, água). Sem markdown.`, {}); rep.ia = String(t).replace(/\*\*/g,'').trim().slice(0,1500); } catch {} }
+      a.reports.push(rep);
+      notify(r.kind==='semana' ? 'Relatório da semana pronto' : 'Relatório do mês pronto', `${st.tr} treinos • ${st.vol.toLocaleString('pt-BR')} kg movidos. Toque para ver.`, 'rep-'+r.id);
+    }
+    a.reports = a.reports.sort((x,y)=>x.id<y.id?1:-1).slice(0,30); Store.saveApp(a);
+  } finally { State.reporting = false; render(); }
+}
+function openReport(r){
+  if (!r.lido){ r.lido = true; Store.saveApp(State.app); }
+  modal(h('div',{}, h('div',{class:'row'}, h('h2',{style:'flex:3'}, r.kind==='semana' ? 'Relatório da semana' : 'Relatório do mês'), h('button',{class:'ghost',style:'flex:0 0 auto',onclick:closeModal},'Fechar')),
+    h('p',{class:'small rep',style:'margin:10px 0'}, r.texto),
+    r.ia ? h('div',{class:'card'}, h('h3',{},'Análise'), h('p',{class:'small rep',style:'margin:6px 0 0'}, r.ia)) : (aiOn() ? null : h('p',{class:'mute small'},'Com a leitura de fotos ligada (chave do Gemini), o relatório também traz uma análise da IA.')),
+    h('button',{class:'pri',style:'width:100%;margin-top:10px',onclick:()=>shareText(`Meu Treino — ${r.texto}${r.ia ? '\n\n'+r.ia : ''}`, 'Relatório')},'Compartilhar')));
+}
+function reportsCard(){
+  const list = (State.app?.reports||[]).filter(r=>!r.vazio);
+  if (!list.length) return h('div',{class:'card'}, h('h3',{},'Relatórios'), h('p',{class:'mute small',style:'margin:4px 0 0'},'Toda segunda-feira sai o relatório da semana anterior, e no dia 1 o do mês. O primeiro aparece aqui assim que fechar a semana.'));
+  return h('div',{class:'card'}, h('h3',{},'Relatórios'), h('div',{class:'list',style:'margin-top:6px'}, list.slice(0,10).map(r=> h('button',{class:'pickrow',onclick:()=>openReport(r)}, h('span',{}, h('b',{}, (r.kind==='semana'?'Semana ':'Mês: ') + r.label), h('span',{class:'mute small',style:'display:block'}, r.texto.split('\n')[1]||'')), h('span',{class:'tag'}, r.lido ? '›' : 'novo')))));
 }
 
 function goDay(ds){ State.tab='agenda'; State.calDay=ds; State.calMonth=ds.slice(0,7); if (State.live) State.live.open=false; render(); window.scrollTo(0,0); }
@@ -687,6 +789,7 @@ function vHoje(){
   return h('div',{}, h('div',{class:'row'}, h('h1',{style:'flex:3'},'Meu Treino'), h('button',{class:'ghost',style:'flex:0 0 auto','aria-label':'Ajustes',onclick:openSettings}, gearIcon(), ' Ajustes')), h('p',{class:'mute'}, new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})), week, main,
     !State.live ? h('button',{class:'ghost',style:'width:100%;border:1px dashed var(--line)',onclick:()=>openEditor(null)},'+ Registrar treino feito (sem cronômetro)') : null,
     todayDietCard(),
+    ...(State.app?.reports||[]).filter(r=>!r.lido && !r.vazio).slice(0,2).map(r=> h('button',{class:'card pickrow',style:'margin-top:12px;border:2px solid var(--acc);border-radius:16px;padding:14px 16px',onclick:()=>openReport(r)}, h('span',{style:'flex:1'}, h('b',{}, r.kind==='semana' ? 'Seu relatório da semana está pronto' : 'Seu relatório do mês está pronto'), h('span',{class:'mute small',style:'display:block'}, r.label)), h('span',{class:'tag'},'Ver'))),
     (()=>{ const p = State.app?.profile||{}; const n = streakWeeks(); if (deloadOn()) return h('div',{class:'hint',style:'margin-top:12px'}, h('b',{},'Semana leve ativa '), `até ${p.deloadUntil.split('-').reverse().slice(0,2).join('/')}: metade das séries. `, h('button',{class:'ghost small',style:'min-height:32px;padding:0 8px',onclick:()=>{ p.deloadUntil=''; Store.saveApp(State.app); render(); }},'Encerrar'));
       const recent = p.lastDeload && (Date.now()-new Date(p.lastDeload+'T12:00'))/864e5 < 42; const snoozed = p.deloadSnooze && p.deloadSnooze>=today();
       if (n<7 || recent || snoozed) return null;
@@ -743,6 +846,7 @@ function renderSess(){
       wu?.length ? h('div',{class:'hint'}, h('b',{},'Aquecimento (não conta): '), wu.map(x=>`${fmtKg(x.w)} kg × ${x.r}`).join(' · ')) : null,
       pl ? h('div',{class:'hint'}, h('b',{}, `Anilhas por lado (barra ${barKg()} kg): `), pl.length ? pl.map(fmtKg).join(' + ') + ` = ${fmtKg(wRef)} kg` : 'só a barra') : null,
       h('div',{class:'tools'},
+        ...moveBtns(L.ex, ei, ()=>{ L.fi = null; saveLiveSoon(); render(); }),
         h('button',{class:'ghost',onclick:()=>pickExercise(x=>{ const last = lastFor(x.n); e.name=x.n; e.dica=x.t||''; e.sug=null; e.sets.forEach((t,k)=>{ if (!t.done) t.w = last?.ex.sets[k]?.w ?? ''; }); saveLiveSoon(); render(); }, groupOf(e.name))},'Trocar'),
         ei<L.ex.length-1 ? h('button',{class:'ghost','aria-pressed':String(!!e.ss),onclick:()=>{ e.ss=!e.ss; saveLiveSoon(); render(); }}, e.ss?'Bi-set: ligado':'Bi-set com o próximo') : null,
         h('button',{class:'ghost',onclick:()=>editNote(e.name)}, note?'Editar anotação':'Anotação')),
@@ -829,17 +933,23 @@ function finish(){
   const vol = ex.reduce((a,e)=>a+e.sets.reduce((b,t)=>b+(num(t.w)||0)*(num(t.r)||0),0),0);
   const prs = ex.filter(e=>{ const best = Math.max(0,...e.sets.map(t=>num(t.w)||0)); const prev = State.sessions.filter(s=>s.type==='treino').flatMap(s=>(s.ex||[]).filter(x=>key(x.name)===key(e.name))).flatMap(x=>x.sets.map(t=>num(t.w)||0)); return prev.length && best>Math.max(...prev); }).map(e=>e.name);
   const s = { id:L.id, type:'treino', date:today(new Date(L.start)), start:L.start, end, dur:Math.round((end-L.start)/1000), dayIdx:L.dayIdx, dayName:L.dayName, planName:L.planName, planId:L.planId||'', ex, vol:Math.round(vol), setsDone: ex.reduce((a,e)=>a+e.sets.length,0) };
+  s.analise = analyzeSession(s);
   Store.saveSession(s); State.sessions.unshift(s); State.live=null; State.restEnd=0; Store.saveLive(null); keepAwake(false); Sound.done();
-  modal(h('div',{}, h('h2',{},'Treino salvo!'),
+  showFinish(s, prs); aiAnalyze(s, ()=>showFinish(s, prs, true));
+}
+function showFinish(s, prs, refresh){
+  if (refresh && State.finishOpen!==s.id) return;
+  State.finishOpen = s.id; State.keepFinish = true; modal(h('div',{}, h('h2',{},'Treino salvo!'),
     h('div',{class:'stats'}, h('div',{}, h('span',{class:'num'}, fmt(s.dur)), 'duração'), h('div',{}, h('span',{class:'num'}, s.setsDone), 'séries'), h('div',{}, h('span',{class:'num'}, s.vol.toLocaleString('pt-BR')), 'kg movidos')),
     prs.length ? h('p',{}, h('b',{},'Recorde de carga: '), prs.join(', ')) : null,
+    h('div',{class:'card',style:'margin:12px 0 0'}, h('h3',{}, 'Análise do treino'), h('p',{class:'small rep',style:'margin:6px 0 0'}, s.analiseIA || s.analise), State.analyzing===s.id ? h('p',{class:'mute small',style:'margin:6px 0 0'},'A IA está completando a análise…') : null),
     h('div',{class:'row',style:'margin-top:14px'}, h('button',{class:'pri',onclick:closeModal},'Fechar'), h('button',{onclick:()=>{ closeModal(); openEditor(s); }},'Editar'), h('button',{class:'ghost',style:'color:var(--bad)',onclick:()=>confirmDelete(s)},'Excluir'))));
 }
 
 // ---------- modal ----------
 const modalEl = document.getElementById('modal');
-function modal(content){ modalEl.replaceChildren(h('div',{class:'modal',onclick:e=>{ if(e.target===e.currentTarget) closeModal(); }}, h('div',{role:'dialog','aria-modal':'true'}, content))); render(); }
-function closeModal(){ modalEl.replaceChildren(); render(); }
+function modal(content){ if (State.keepFinish) State.keepFinish = false; else State.finishOpen = null; modalEl.replaceChildren(h('div',{class:'modal',onclick:e=>{ if(e.target===e.currentTarget) closeModal(); }}, h('div',{role:'dialog','aria-modal':'true'}, content))); render(); }
+function closeModal(){ State.finishOpen = null; modalEl.replaceChildren(); render(); }
 
 // ---------- exercícios: catálogo, busca e cadastro ----------
 function allEx(){ return [...CATALOG, ...((State.app?.customEx)||[]).map(x=>({...x, custom:true}))]; }
@@ -908,6 +1018,7 @@ function renderEditor(){
         h('p',{class:'mute small',style:'margin:10px 0 0'},'Preencha carga e repetições do que você fez. Séries em branco não são salvas.')),
       d.ex.map((e,ei)=> h('div',{class:'card'},
         h('div',{class:'row'}, h('h3',{style:'flex:3'}, `${ei+1}. ${e.name}`),
+          ...moveBtns(d.ex, ei, render),
           h('button',{class:'ghost small',style:'flex:0 0 auto;min-height:40px;padding:4px 10px',onclick:()=>pickExercise(x=>{ const last = lastFor(x.n); e.name = x.n; e.sets.forEach((t,k)=>{ t.w = last?.ex.sets[k]?.w ?? t.w; }); render(); }, groupOf(e.name))},'Trocar'),
           h('button',{class:'ghost small',style:'flex:0 0 auto','aria-label':`Remover ${e.name}`,onclick:()=>{ const [gone] = d.ex.splice(ei,1); offerUndo(`${gone.name} removido.`, ()=>{ d.ex.splice(ei,0,gone); }, ()=>pickExercise(x=>{ const last = lastFor(x.n); d.ex.splice(ei,0,{name:x.n, series:3, reps:'', sets:[0,1,2].map(k=>({w:last?.ex.sets[k]?.w ?? '', r:'', done:true}))}); render(); }, groupOf(gone.name))); }},'✕')),
         e.reps ? h('div',{class:'mute small'}, `Meta da ficha: ${e.series} × ${e.reps}`) : null,
@@ -931,9 +1042,11 @@ function saveEditor(){
   const dur = Math.max(0, (d.min||0)*60);
   const s = { id:d.id, type:'treino', manual:!!d.manual, date:d.date, start, end:start+dur*1000, dur, dayIdx: d.dayIdx ?? -1, dayName:(d.dayName||'').trim() || 'Treino', planName:d.planName||'', planId:d.planId||'', ex,
     vol: Math.round(ex.reduce((a,e)=>a+e.sets.reduce((b,t)=>b+(num(t.w)||0)*(num(t.r)||0),0),0)), setsDone: ex.reduce((a,e)=>a+e.sets.length,0) };
+  s.analise = analyzeSession(s, true); if (!E.isNew && d.analiseIA) s.analiseIA = '';
   Store.saveSession(s);
   State.sessions = [s, ...State.sessions.filter(x=>x.id!==s.id)].sort((a,b)=>b.start-a.start);
-  State.editor = null; State.undo = null; render(); toast(E.isNew ? 'Treino registrado!' : 'Treino atualizado.');
+  State.editor = null; State.undo = null; render();
+  if (E.isNew){ showFinish(s, []); aiAnalyze(s, ()=>showFinish(s, [], true)); } else toast('Treino atualizado.');
 }
 function confirmDelete(s){
   if (!s){ State.editor=null; render(); return; }
@@ -973,7 +1086,7 @@ function vEdit(){
   return h('div',{}, h('h1',{},'Editar ficha'), h('label',{for:'pn'},'Nome da ficha'), inp(p,'nome',{id:'pn'}),
     p.dias.map((d,di)=> h('div',{class:'card'}, h('label',{},'Nome do dia'), inp(d,'nome'), h('label',{},'Foco'), inp(d,'foco'),
       d.exercicios.map((e,ei)=> h('div',{style:'border-top:1px solid var(--line);margin-top:12px;padding-top:8px'},
-        h('div',{class:'row'}, inp(e,'nome',{'aria-label':'Exercício'}), h('button',{class:'ghost',style:'flex:0 0 auto','aria-label':'Remover',onclick:()=>{d.exercicios.splice(ei,1);render();}},'✕')),
+        h('div',{class:'row'}, inp(e,'nome',{'aria-label':'Exercício'}), ...moveBtns(d.exercicios, ei, render), h('button',{class:'ghost',style:'flex:0 0 auto','aria-label':'Remover',onclick:()=>{ const [gone] = d.exercicios.splice(ei,1); offerUndo(`${gone.nome} removido.`, ()=>{ d.exercicios.splice(ei,0,gone); }); }},'✕')),
         h('div',{class:'row',style:'margin-top:6px'}, h('div',{}, h('span',{class:'mute small'},'Séries'), inp(e,'series',{inputmode:'numeric',n:1})), h('div',{}, h('span',{class:'mute small'},'Reps'), inp(e,'reps')), h('div',{}, h('span',{class:'mute small'},'Descanso (s)'), inp(e,'descanso',{inputmode:'numeric',n:1}))))),
       h('div',{class:'row',style:'margin-top:10px'}, h('button',{onclick:()=>pickExercise(x=>{ d.exercicios.push({nome:x.n,series:3,reps:'8-12',descanso:90,dica:x.t||''}); render(); })},'+ Exercício'), h('button',{class:'ghost',style:'color:var(--bad)',onclick:()=>{p.dias.splice(di,1);render();}},'Apagar dia')))),
     h('button',{style:'width:100%',onclick:()=>{p.dias.push({nome:`Treino ${String.fromCharCode(65+p.dias.length)}`,foco:'',exercicios:[]});render();}},'+ Novo dia'),
@@ -1347,6 +1460,7 @@ function dayPanel(ds){
       h('div',{class:'row'}, h('h3',{style:'flex:3'}, s.dayName), s.manual ? h('span',{class:'mute small',style:'flex:0 0 auto'},'registrado depois') : null),
       h('p',{class:'mute small',style:'margin:4px 0'}, `${fmt(s.dur)} • ${s.setsDone||0} séries • ${(s.vol||0).toLocaleString('pt-BR')} kg movidos${s.planName? ' • '+s.planName : ''}`),
       h('div',{class:'list'}, (s.ex||[]).map(e=> h('div',{class:'ex-row small'}, h('span',{}, e.name), h('span',{class:'mute',style:'text-align:right'}, e.sets.map(x=>`${x.w||0}×${x.r||0}`).join('  '))))),
+      (s.analiseIA || s.analise) ? h('details',{class:'hint',style:'margin-top:8px'}, h('summary',{style:'min-height:36px'},'Análise do treino'), h('p',{class:'small rep',style:'margin:6px 0 0'}, s.analiseIA || s.analise)) : null,
       h('div',{class:'row',style:'margin-top:8px'}, h('button',{class:'small',onclick:()=>openEditor(s)},'Editar'), h('button',{class:'ghost small',style:'color:var(--bad)',onclick:()=>confirmDelete(s)},'Excluir')))),
     rs ? h('div',{style:'border-top:1px solid var(--line);margin-top:12px;padding-top:10px'}, h('div',{class:'row'}, h('h3',{style:'flex:3'},'Dia de descanso'), h('button',{class:'ghost small',style:'flex:0 0 auto',onclick:()=>{ State.sessions=State.sessions.filter(x=>x!==rs); Store.delSession(rs.id, rs.date); render(); }},'Desfazer'))) : null,
     ds<=t ? h('div',{class:'row',style:'margin-top:14px'},
@@ -1413,7 +1527,7 @@ function vPainel(){
   let meas = null;
   if (ms.length){ State.mSel ||= 'braco'; const pts2 = ms.filter(x=>x[State.mSel]).map(x=>({d:x.d, w:x[State.mSel]})); const f3 = h('div',{class:'fig',style:'height:160px'}); drawChart(f3, pts2, 'cm');
     meas = h('div',{class:'card'}, h('label',{for:'ms',style:'margin-top:0'},'Medidas'), h('select',{id:'ms',onchange:e=>{ State.mSel=e.target.value; render(); }}, MEASURES.map(([k,l])=>h('option',{value:k,selected:State.mSel===k}, l))), f3); }
-  return h('div',{}, h('h1',{},'Painel'), summary, kpis, tip ? h('div',{class:'hint'}, h('b',{},'Peso e dieta: '), tip) : null, bars, musc, heat, goals, load, weight, meas, recordsCard(tr),
+  return h('div',{}, h('h1',{},'Painel'), summary, reportsCard(), kpis, tip ? h('div',{class:'hint'}, h('b',{},'Peso e dieta: '), tip) : null, bars, musc, heat, goals, load, weight, meas, recordsCard(tr),
     aiOn() ? h('div',{class:'card'}, h('h3',{},'Dicas sobre sua evolução'), State.advice? h('p',{style:'white-space:pre-line'}, State.advice) : h('p',{class:'mute small'},'A IA olha seus últimos treinos e diz o que ajustar.'), h('button',{onclick:askAdvice, disabled:State.aiBusy}, State.aiBusy?'Pensando…':'Pedir dicas')) : null,
     h('div',{class:'card'}, h('h3',{},'Últimos treinos'), h('div',{class:'list'}, tr.slice(0,6).map(s=> h('button',{class:'pickrow',onclick:()=>goDay(s.date)}, h('span',{}, h('b',{}, s.dayName), h('span',{class:'mute small',style:'display:block'}, `${new Date(s.start).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'short'})} • ${s.setsDone||0} séries`)), h('span',{class:'tag'}, fmt(s.dur)))))),
     storeNote());
@@ -1627,7 +1741,9 @@ async function loadData(){
     if (timedOut) State.warn='';
   } catch (e){ clearTimeout(tm); const wasFb = Store.mode==='firebase'; Store.mode='local'; const d = await Store.load(); State.app=d.app; State.sessions=d.sessions||[]; State.live=d.live; State.app = normApp(State.app); State.warn = wasFb ? 'Não consegui acessar sua conta agora: mostrando os dados deste aparelho.' : 'Não consegui acessar a nuvem: usando os dados deste aparelho.'; }
   State.loading=false; render();
+  setTimeout(checkReports, 1500);
 }
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') checkReports(); });
 render();
 (async ()=>{
   await Store.init();
