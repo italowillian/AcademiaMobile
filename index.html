@@ -456,7 +456,8 @@ async function askNotif(){
 }
 if ('serviceWorker' in navigator && !window.claude && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 if (!window.claude && location.protocol==='https:'){ for (const [rel,href] of [['manifest','manifest.json'],['apple-touch-icon','icon-192.png'],['icon','icon-192.png']]){ const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); } }
-function applyTheme(){ const t = State.app?.profile?.theme; const r = document.documentElement; if (t==='escuro') r.dataset.theme='dark'; else if (t==='claro') r.dataset.theme='light'; else if (!window.claude) delete r.dataset.theme; }
+function setTheme(v){ State.app = normApp(State.app || {}); State.app.profile.theme = v; LS.set('theme', v); if (Store.mode!=='firebase' || FB.user) Store.saveApp(State.app); applyTheme(); render(); }
+function applyTheme(){ const t = State.app?.profile?.theme || LS.get('theme'); const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = t==='claro' ? '#f4f2ee' : '#101317'; const r = document.documentElement; if (t==='escuro') r.dataset.theme='dark'; else if (t==='claro') r.dataset.theme='light'; else if (!window.claude) delete r.dataset.theme; }
 // seletor rápido de números (carga e repetições)
 function pickNumber({title, value, options, unit='', target, onPick, hint}){
   let custom = '';
@@ -576,6 +577,9 @@ function openSettings(startMsg){
   const draw = () => modal(h('div',{},
     h('div',{class:'row'}, h('h2',{style:'flex:3'},'Ajustes'), h('button',{class:'ghost',style:'flex:0 0 auto',onclick:closeModal},'Fechar')),
     msg ? h('div',{class:'banner',role:'status'}, msg) : null,
+    sec('Aparência',
+      h('p',{class:'mute small'},'Modo noturno deixa a tela escura (melhor na academia à noite e gasta menos bateria). Automático segue o modo do celular.'),
+      h('div',{class:'chips'}, [['escuro','Modo noturno'],['claro','Modo claro'],['auto','Automático']].map(([v,l])=> h('button',{class:'chip','aria-pressed':String((State.app?.profile?.theme || LS.get('theme') || 'auto')===v), onclick:()=>{ setTheme(v); draw(); }}, l)))),
     sec('Sons do cronômetro',
       h('p',{class:'mute small'},'Toca ao iniciar e concluir a série, nos 3 últimos segundos do descanso e quando ele acaba. No iPhone, tire do modo silencioso.'),
       h('div',{class:'row'}, h('button',{class: Sound.on?'pri':'', onclick:()=>{ Sound.on=!Sound.on; LS.set('sound', Sound.on); draw(); }}, Sound.on?'Som ligado':'Som desligado'), h('button',{onclick:()=>{ Sound.unlock(); Sound.start(); setTimeout(()=>Sound.stop(),500); setTimeout(()=>Sound.go(),1100); }},'Testar som'))),
