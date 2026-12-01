@@ -1,5 +1,5 @@
 // Service worker do Meu Treino: notificações (descanso, água, refeições) e funcionamento sem internet.
-const CACHE = 'meu-treino-v2';
+const CACHE = 'meu-treino-v3';
 const SHELL = ['./', 'index.html', 'firebase-config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
